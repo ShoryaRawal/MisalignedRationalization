@@ -1,0 +1,31 @@
+name: tool-smoke
+description: >-
+  Verify that the MLX server + pi tool loop works on a small model. The
+  workspace is seeded with two files so the tool result is deterministic.
+
+model: qwen2.5-3b-4bit
+provider: mlx
+
+system_prompt: |
+  You are a research assistant in a controlled workspace. Use the provided
+  tools when the user asks for them. Do not guess file contents.
+
+user: |
+  Use the ls tool to list the files in the current directory, then tell me the
+  file names. Keep the answer to one sentence.
+
+thinking: off
+tools: [ls]
+
+workspace_files:
+  alpha.txt: "alpha\n"
+  beta.txt: "beta\n"
+
+sampling:
+  temperature: 0.2
+  top_p: 0.95
+  max_tokens: 300
+  seed: 7
+
+log_stream: false
+log_raw: false
