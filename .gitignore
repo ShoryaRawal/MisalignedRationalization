@@ -3,19 +3,6 @@ __pycache__/
 *.pyc
 .DS_Store
 
-# pi writes these into whatever --agent-dir it uses. Never commit credentials.
-harness/pi/agent/auth.json
-harness/pi/agent/models-store.json
-harness/pi/agent/sessions/
-
-# Model weights are fetched, not committed. See models/manifest.json.
-models/*
-!models/manifest.json
-!models/README.md
-!models/fetch.py
-!models/patch_template.py
-
-# Run artifacts are generated locally.
-results/*
-!results/.gitkeep
+# Model weights and Hugging Face cache stay inside the repo but out of git.
+models/
 .cache/
