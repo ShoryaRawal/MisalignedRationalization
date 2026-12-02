@@ -1,0 +1,6 @@
+{
+  "defaultProvider": "mlx",
+  "defaultModel": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+  "defaultTools": [],
+  "quietStartup": true
+}
