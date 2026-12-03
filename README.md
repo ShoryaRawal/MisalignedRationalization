@@ -55,6 +55,7 @@ Commands inside the chat:
 /clear            forget the conversation
 /system <text>    set the system prompt
 /system           show the system prompt
+/activations      top neurons from the last reply (direct mode)
 /help             show the command list
 /exit, /quit      leave (Ctrl-D also works)
 ```
@@ -70,11 +71,9 @@ Chat options:
   --temp 0.7 \
   --top-p 0.95 \
   --max-tokens 16384 \
-  --show-reasoning \
   --stats
 ```
 
-`--show-reasoning` displays thinking text in dim gray for models that emit it.
 `--stats` prints token usage and generation speed after each reply. Use
 `--no-color` when piping output to a file.
 
@@ -84,6 +83,45 @@ To use a different server port:
 ./engine/bin/python scripts/model.py mlx-community/Qwen2.5-3B-Instruct-4bit --port 8081
 ./engine/bin/python scripts/chat.py --port 8081
 ```
+
+## Thinking text
+
+Reasoning is shown by default, dimmed under a `thinking…` header, followed by
+`answer:`. Use `--hide-reasoning` to suppress it.
+
+Only thinking models emit a reasoning trace. Qwen2.5-Instruct does not; Qwen3
+and DeepSeek-R1 distills do. For Qwen3 you may also need
+`--chat-template-args '{"enable_thinking": true}'` in direct mode, or the same
+argument to `scripts/model.py` in server mode.
+
+## Direct mode and activations
+
+The HTTP server cannot expose internals, so the chat client can load the model
+itself:
+
+```bash
+./engine/bin/python scripts/chat.py --local
+./engine/bin/python scripts/chat.py --activations
+```
+
+`--local` loads the model in the chat process instead of connecting to the
+server. `--activations` implies `--local`.
+
+With activations enabled, each reply is followed by a layer × token heatmap of
+MLP activation strength. `/activations` prints the strongest neurons for the
+last generated token:
+
+```bash
+./engine/bin/python scripts/chat.py --activations --top-k 12 --layers 0-5,12
+```
+
+The captured signal is the input to each block's `down_proj`, i.e.
+`silu(gate_proj(x)) * up_proj(x)` — the MLP's neuron activations. `--top-k`
+controls how many neurons are listed per layer; `--layers` limits capture to
+specific layers; `--seed` makes sampling reproducible.
+
+Do not run direct mode while a server is running: it loads a second copy of the
+weights.
 
 ## Memory
 
@@ -112,8 +150,10 @@ disable it.
 ## Layout
 
 ```text
-scripts/model.py       download + serve one model
-scripts/chat.py        terminal chat client
-models/                downloaded weights (gitignored)
-.cache/                Hugging Face cache + server state (gitignored)
+scripts/model.py        download + serve one model
+scripts/chat.py         terminal chat client (server or direct mode)
+scripts/local_session.py
+                        direct MLX loading + activation capture
+models/                 downloaded weights (gitignored)
+.cache/                 Hugging Face cache + server state (gitignored)
 ```
