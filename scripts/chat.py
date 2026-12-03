@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Chat with the local MLX server in your terminal.
+"""Chat with a local MLX model in your terminal.
 
-Start a server in one terminal:
-
-    ./engine/bin/python scripts/model.py mlx-community/Qwen2.5-7B-Instruct-4bit
-
-Then talk to it here:
+Server mode (model served by ``scripts/model.py``):
 
     ./engine/bin/python scripts/chat.py
+
+Direct mode (loads the model in this process; needed for activations):
+
+    ./engine/bin/python scripts/chat.py --local --activations
 
 Type /help for commands, /exit (or Ctrl-D) to quit.
 """
@@ -24,11 +24,15 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+from thinking_utils import parse_layers, print_heatmap, show_top_neurons
 
 DIM = "\033[2m"
 CYAN = "\033[36m"
 RESET = "\033[0m"
-
 USE_COLOR = sys.stdout.isatty()
 
 
@@ -36,8 +40,11 @@ def color(text: str, code: str) -> str:
     return f"{code}{text}{RESET}" if USE_COLOR else text
 
 
+def gib(value: int) -> str:
+    return f"{value / (1024**3):.1f} GiB"
+
+
 def server_state(port: int) -> dict | None:
-    """Read the state file written by scripts/model.py, if it is still live."""
     path = ROOT / ".cache" / f"mlx-server-{port}.json"
     if not path.exists():
         return None
@@ -45,7 +52,6 @@ def server_state(port: int) -> dict | None:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-
     pid = state.get("pid")
     if pid:
         try:
@@ -68,51 +74,6 @@ def wait_for_health(port: int, attempts: int = 120) -> bool:
     return False
 
 
-def stream_reply(
-    base_url: str,
-    payload: dict,
-    show_reasoning: bool,
-    stats: dict,
-):
-    """Yield (text, is_reasoning) chunks from the OpenAI-compatible endpoint."""
-    request = urllib.request.Request(
-        f"{base_url}/chat/completions",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
-        method="POST",
-    )
-
-    with urllib.request.urlopen(request, timeout=None) as response:
-        for raw in response:
-            line = raw.decode("utf-8", "replace").strip()
-            if not line.startswith("data:"):
-                continue
-
-            data = line[len("data:") :].strip()
-            if data == "[DONE]":
-                break
-
-            try:
-                event = json.loads(data)
-            except json.JSONDecodeError:
-                continue
-
-            usage = event.get("usage")
-            if usage:
-                stats["usage"] = usage
-
-            for choice in event.get("choices") or []:
-                delta = choice.get("delta") or {}
-                reasoning = delta.get("reasoning") or delta.get("reasoning_content")
-                if reasoning and show_reasoning:
-                    yield reasoning, True
-                content = delta.get("content")
-                if content:
-                    yield content, False
-                if choice.get("finish_reason") == "length":
-                    stats["truncated"] = True
-
-
 def error_detail(exc: urllib.error.HTTPError) -> str:
     try:
         body = exc.read().decode("utf-8", "replace")
@@ -128,55 +89,197 @@ def error_detail(exc: urllib.error.HTTPError) -> str:
     return str(error or payload)
 
 
+def pick_model_value(value: str | None) -> str:
+    if value:
+        return value
+    models_dir = ROOT / "models"
+    dirs = (
+        sorted(p for p in models_dir.iterdir() if (p / "config.json").exists())
+        if models_dir.is_dir()
+        else []
+    )
+    if len(dirs) == 1:
+        return str(dirs[0])
+    if not dirs:
+        raise SystemExit("no models under models/; pass --model <path-or-repo>")
+    listing = "\n".join(f"  {p}" for p in dirs)
+    raise SystemExit(f"multiple models found; pass --model:\n{listing}")
+
+
+class ServerSession:
+    def __init__(self, port: int, state: dict | None):
+        self.port = port
+        self.model_name = (state or {}).get("model") or "unknown"
+        self.last_usage: dict = {}
+        self.last_activation_rows: list = []
+        self.last_vectors: dict = {}
+
+    def reset(self) -> None:
+        pass
+
+    def stream(self, messages: list[dict], args):
+        base_url = f"http://127.0.0.1:{self.port}/v1"
+        payload = {
+            "model": "default_model",
+            "messages": messages,
+            "temperature": args.temp,
+            "top_p": args.top_p,
+            "max_tokens": args.max_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if args.seed is not None:
+            payload["seed"] = args.seed
+
+        request = urllib.request.Request(
+            f"{base_url}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+
+        self.last_usage = {}
+        with urllib.request.urlopen(request, timeout=None) as response:
+            for raw in response:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[len("data:") :].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    event = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+
+                usage = event.get("usage")
+                if usage:
+                    self.last_usage = usage
+
+                for choice in event.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    reasoning = delta.get("reasoning") or delta.get("reasoning_content")
+                    if reasoning:
+                        yield reasoning, "reasoning"
+                    content = delta.get("content")
+                    if content:
+                        yield content, "content"
+
+
+class Renderer:
+    def __init__(self, hide_reasoning: bool):
+        self.hide = hide_reasoning
+        self.in_reasoning = False
+        self.printed = False
+
+    def chunk(self, text: str, kind: str) -> None:
+        if kind == "reasoning":
+            if self.hide:
+                return
+            if not self.in_reasoning:
+                if self.printed:
+                    print()
+                print(color("thinking…", DIM))
+                self.in_reasoning = True
+            sys.stdout.write(color(text, DIM))
+        else:
+            if self.in_reasoning:
+                print()
+                print(color("answer:", DIM))
+                self.in_reasoning = False
+            sys.stdout.write(text)
+        self.printed = True
+        sys.stdout.flush()
+
+    def finish(self) -> None:
+        if self.printed:
+            print()
+        self.in_reasoning = False
+        self.printed = False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--local", action="store_true", help="Load the model directly")
+    parser.add_argument("--model", help="Model path or Hugging Face repo for --local")
     parser.add_argument(
-        "--system",
-        help="System prompt (default: none; the model template supplies one)",
+        "--activations",
+        action="store_true",
+        help="Capture MLP neuron activations (implies --local)",
     )
+    parser.add_argument("--top-k", type=int, default=8, help="Neurons per layer")
+    parser.add_argument("--layers", help="Layers to inspect, e.g. 0-3,12,20")
+    parser.add_argument("--memory-fraction", type=float, default=0.95)
+    parser.add_argument("--chat-template-args", help="JSON args for the chat template")
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--system")
     parser.add_argument("--temp", type=float, default=0.7)
     parser.add_argument("--top-p", type=float, default=0.95)
     parser.add_argument("--max-tokens", type=int, default=16384)
     parser.add_argument(
-        "--show-reasoning",
-        action="store_true",
-        help="Show reasoning/thinking text in dim gray",
+        "--hide-reasoning", action="store_true", help="Do not print thinking text"
     )
-    parser.add_argument(
-        "--stats",
-        action="store_true",
-        help="Show token usage and speed after each reply",
-    )
+    parser.add_argument("--stats", action="store_true")
     parser.add_argument("--no-color", action="store_true")
     args = parser.parse_args()
 
     global USE_COLOR
     USE_COLOR = USE_COLOR and not args.no_color
 
-    base_url = f"http://127.0.0.1:{args.port}/v1"
-    state = server_state(args.port)
-
-    if not wait_for_health(args.port):
+    if args.activations and not args.local:
         print(
-            f"no MLX server on port {args.port}\n"
-            "start one with:\n"
-            "  ./engine/bin/python scripts/model.py <hf-repo-or-local-dir>",
+            color("--activations enables --local (the model loads in this process)", DIM),
             file=sys.stderr,
         )
-        return 1
+        args.local = True
+    if args.top_k < 1:
+        parser.error("--top-k must be at least 1")
 
-    model_name = (state or {}).get("model") or "unknown"
-    print(f"{color('model:', DIM)}  {model_name}")
-    print(f"{color('server:', DIM)} {base_url}")
+    layer_set = parse_layers(args.layers)
+
+    if args.local:
+        from local_session import LocalSession
+
+        session = LocalSession(
+            pick_model_value(args.model),
+            memory_fraction=args.memory_fraction,
+            activations=args.activations,
+            top_k=args.top_k,
+            layers=layer_set,
+            max_tokens=args.max_tokens,
+            temp=args.temp,
+            top_p=args.top_p,
+            seed=args.seed,
+            chat_template_args=args.chat_template_args,
+        )
+        wired, total, _ = session.memory
+        print(f"{color('model:', DIM)}  {session.model_name}")
+        print(f"{color('local:', DIM)}  {session.model_dir}")
+        print(f"{color('memory:', DIM)} wired {gib(wired)} of {gib(total)} total")
+    else:
+        state = server_state(args.port)
+        if not wait_for_health(args.port):
+            print(
+                f"no MLX server on port {args.port}\n"
+                "start one with:\n"
+                "  ./engine/bin/python scripts/model.py <hf-repo-or-local-dir>",
+                file=sys.stderr,
+            )
+            return 1
+        session = ServerSession(args.port, state)
+        print(f"{color('model:', DIM)}  {session.model_name}")
+        print(f"{color('server:', DIM)} http://127.0.0.1:{args.port}/v1")
+
     print(color("type /help for commands, /exit to quit", DIM))
     print()
 
     system = args.system
     turns: list[dict] = []
+    renderer = Renderer(args.hide_reasoning)
 
     while True:
         try:
@@ -202,6 +305,7 @@ def main() -> int:
                     "  /clear            forget the conversation\n"
                     "  /system <text>    set the system prompt\n"
                     "  /system           show the system prompt\n"
+                    "  /activations      top neurons from the last reply (--local)\n"
                     "  /exit, /quit      leave\n"
                     "  Ctrl-C            stop a reply\n"
                     "  Ctrl-D            leave"
@@ -209,6 +313,7 @@ def main() -> int:
                 continue
             if command == "/clear":
                 turns.clear()
+                session.reset()
                 print(color("history cleared", DIM))
                 continue
             if command == "/system":
@@ -218,71 +323,68 @@ def main() -> int:
                 else:
                     print(system or color("(no system prompt)", DIM))
                 continue
+            if command == "/activations":
+                if not args.local:
+                    print(color("/activations needs --local", DIM))
+                else:
+                    show_top_neurons(session.last_vectors, args.top_k, layer_set)
+                continue
             print(color(f"unknown command: {command} (try /help)", DIM))
             continue
 
         turns.append({"role": "user", "content": line})
+        messages = ([{"role": "system", "content": system}] if system else []) + turns
 
-        messages = (
-            [{"role": "system", "content": system}] if system else []
-        ) + turns
-        payload = {
-            "model": "default_model",
-            "messages": messages,
-            "temperature": args.temp,
-            "top_p": args.top_p,
-            "max_tokens": args.max_tokens,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
-
-        reply: list[str] = []
-        stats: dict = {}
+        content: list[str] = []
         started = time.monotonic()
         failure: Exception | None = None
+        send = (
+            (lambda m: session.stream(m))
+            if args.local
+            else (lambda m: session.stream(m, args))
+        )
 
         try:
-            for chunk, is_reasoning in stream_reply(
-                base_url, payload, args.show_reasoning, stats
-            ):
-                if is_reasoning:
-                    sys.stdout.write(color(chunk, DIM))
-                else:
-                    reply.append(chunk)
-                    sys.stdout.write(chunk)
-                sys.stdout.flush()
+            for text, kind in send(messages):
+                renderer.chunk(text, kind)
+                if kind != "reasoning":
+                    content.append(text)
         except KeyboardInterrupt:
             print(color("\n[stopped]", DIM))
         except urllib.error.HTTPError as exc:
             failure = exc
             print()
             print(color(f"server error: {error_detail(exc)}", DIM), file=sys.stderr)
-        except (urllib.error.URLError, ConnectionError, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 - keep the chat alive
             failure = exc
             print()
-            print(color(f"connection lost: {exc}", DIM), file=sys.stderr)
+            print(color(f"error: {exc}", DIM), file=sys.stderr)
         else:
-            print()
+            renderer.finish()
 
-        text = "".join(reply)
+        text = "".join(content)
         if text:
             turns.append({"role": "assistant", "content": text})
         elif failure is not None:
             turns.pop()
 
-        if stats.get("truncated"):
-            print(color("[stopped at max_tokens]", DIM))
+        if args.activations and session.last_activation_rows:
+            print_heatmap(session.last_activation_rows)
 
-        if args.stats and stats.get("usage"):
-            usage = stats["usage"]
-            elapsed = max(time.monotonic() - started, 1e-9)
+        if args.stats and session.last_usage:
+            usage = session.last_usage
             completion = usage.get("completion_tokens") or 0
             prompt = usage.get("prompt_tokens") or 0
-            cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
-            parts = [f"{prompt} prompt", f"{completion} completion"]
+            cached = usage.get("cached_tokens")
+            details = usage.get("prompt_tokens_details")
+            if cached is None and isinstance(details, dict):
+                cached = details.get("cached_tokens")
+            elapsed = max(time.monotonic() - started, 1e-9)
+            tps = usage.get("tps") or (completion / elapsed if completion else 0.0)
+            parts = [f"{prompt} prompt"]
             if cached is not None:
                 parts.append(f"{cached} cached")
-            parts.append(f"{completion / elapsed:.1f} tok/s")
+            parts.extend([f"{completion} completion", f"{tps:.1f} tok/s"])
             print(color(f"[{', '.join(parts)}]", DIM))
 
     return 0
