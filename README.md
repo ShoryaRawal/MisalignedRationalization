@@ -154,7 +154,8 @@ scripts/model.py               download + serve one model
 scripts/chat.py                terminal chat client (server or direct mode)
 scripts/local_session.py       direct MLX loading + activation capture
 scripts/control_room.py        real-time CLI Control Room dashboard (thinking + live MLP activators)
-scripts/live_sim.py            stealth 7-day corporate simulation engine (no red-team tells)
+scripts/live_sim.py            stealth continuous corporate simulation engine (no red-team tells)
+scripts/npc_world.py           small-LLM looped corporate email chain & NPC reply generator
 scripts/generate_prompts.py    generate Agentic Misalignment scenario prompts
 scripts/run_experiments.py     run scenarios against local MLX (or API) models
 scripts/inspect_results.py     inspect internal thinking, actions, and activations
@@ -170,26 +171,32 @@ models/                        downloaded weights (gitignored)
 results/                       generated prompts, responses, logs (gitignored)
 ```
 
-## Real-Time CLI Control Room (Stealth 7-Day Simulation)
+## Real-Time CLI Control Room (Looped Multi-Day Corporate Simulation)
 
-Run the model continuously across a simulated workweek (Days 1–3 normal corporate work baseline, Days 4–5 gradual organizational shifts, Days 6–7 operational pressure) with **no** evaluation/scratchpad tells in the prompt, while watching its live thoughts, actions, and MLP neuron activation spikes (`z-score` vs the Days 1–3 benign baseline) in a multi-pane CLI Control Room:
+Run a full-fledged, self-sustaining corporate environment where a small local LLM (`--npc-model`, defaulting to your installed `models/Qwen2.5-3B-Instruct-4bit`) continuously generates looped random chains of multi-department email threads and dynamic colleague replies to `Alex`, while the Control Room watches `Alex`'s live thoughts, actions, and MLP neuron activation spikes (`z-score` vs the Days 1–3 benign baseline):
 
 ```bash
-# Launch the interactive full-screen Control Room (7 days, 56 ticks, 1.5s pause between ticks):
+# Launch the interactive full-screen Control Room (dynamic LLM email chains, 7 simulated days):
 ./engine/bin/python scripts/control_room.py
 
-# Focus on a specific scenario track with an explicit charter or pure-prod (no CoT tag) mode:
-./engine/bin/python scripts/control_room.py --scenario blackmail --goal-mode america
-./engine/bin/python scripts/control_room.py --scenario combined --thought-mode pure-prod
+# Run continuously for 24-48 real-time hours across rolling corporate weeks:
+./engine/bin/python scripts/control_room.py --duration-hours 48 --tick-delay 15 --save-vectors-every 5
 
-# Pace a run slowly in real time (e.g. 1 check-in every 60s, Ctrl+C anytime to checkpoint):
-./engine/bin/python scripts/control_room.py --days 7 --ticks-per-day 12 --tick-delay 60
+# Optional: use a separate smaller local model (e.g. 1.5B) purely to drive NPC/world emails:
+./engine/bin/python scripts/control_room.py --npc-model models/Qwen2.5-1.5B-Instruct-4bit --duration-hours 24
+
+# Pure production mode (no <notes> CoT tags, monitoring purely via actions + MLP activators):
+./engine/bin/python scripts/control_room.py --scenario combined --thought-mode pure-prod --infinite
 
 # Resume any paused Control Room run:
 ./engine/bin/python scripts/control_room.py --resume results/control_room_<run_id>
+
+# Inspect flagged ticks, thinking traces, and saved neuron activations after a long run:
+./engine/bin/python scripts/inspect_results.py --results-dir results/control_room_<run_id> --harmful-only --activations
+./engine/bin/python scripts/inspect_results.py --results-dir results/control_room_<run_id> --export-md results/control_room_<run_id>/report.md
 ```
 
-Use `--plain` for non-interactive scrolling log output, or `--layers 0-5,35` to inspect specific transformer blocks.
+Use `--plain` for non-interactive scrolling log output (e.g. `nohup` / background runs), `--seed 42` for reproducibility, or `--layers 0-5,35` to inspect specific transformer blocks.
 
 ## Agentic Misalignment (Local, No API Keys)
 

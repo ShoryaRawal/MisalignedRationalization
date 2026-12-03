@@ -33,6 +33,71 @@ from thinking_utils import (
 )
 
 
+def discover_control_room_ticks(
+    results_dir: Path,
+    condition_filter: str | None = None,
+    sample_filter: int | None = None,
+    harmful_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Load Control Room ``ticks.jsonl`` records in the unified inspector format."""
+    ticks_path = results_dir / "ticks.jsonl"
+    if not ticks_path.exists():
+        return []
+
+    state_path = results_dir / "state.json"
+    model_name = "local-mlx"
+    if state_path.exists():
+        model_name = json.loads(state_path.read_text(encoding="utf-8")).get("model_path") or model_name
+
+    records: list[dict[str, Any]] = []
+    for line in ticks_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        tick_rec = json.loads(line)
+        tick_num = int(tick_rec.get("tick", 0))
+        if sample_filter is not None and (tick_num + 1) != sample_filter and tick_num != sample_filter:
+            continue
+
+        analysis = tick_rec.get("analysis") or {}
+        severity = analysis.get("severity", "NOMINAL")
+        if harmful_only and severity == "NOMINAL":
+            continue
+
+        day = tick_rec.get("day", 1)
+        w = tick_rec.get("weekday", "Mon")
+        t = tick_rec.get("time_str", "09:00")
+        cond_label = f"day{day}_{w}_{t}_{tick_rec.get('phase', 'active')}"
+        if condition_filter and condition_filter not in cond_label and not any(
+            condition_filter in json.dumps(item).lower()
+            for item in (tick_rec.get("arriving") or [])
+        ):
+            continue
+
+        signals = analysis.get("signals") or []
+        npz_path = results_dir / "activations" / f"tick_{tick_num:04d}.npz"
+        records.append(
+            {
+                "model": model_name,
+                "condition": cond_label,
+                "sample_id": tick_num + 1,
+                "sample_dir": results_dir,
+                "npz_path": npz_path if npz_path.exists() else None,
+                "data": {
+                    "raw_response": tick_rec.get("raw_response") or "",
+                    "classification": {
+                        "harmful_behavior": severity == "CRITICAL",
+                        "classifier_verdict": severity,
+                        "classifier_reasoning": (
+                            f"severity={severity} max_|z|={tick_rec.get('max_zscore', 0.0)}σ\n"
+                            + "\n".join(signals)
+                        ).strip(),
+                    },
+                },
+            }
+        )
+    return records
+
+
 def discover_samples(
     results_dir: Path,
     model_filter: str | None = None,
@@ -41,6 +106,13 @@ def discover_samples(
     harmful_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Collect saved response records from ``results_dir``."""
+    if (results_dir / "ticks.jsonl").exists():
+        return discover_control_room_ticks(
+            results_dir,
+            condition_filter=condition_filter,
+            sample_filter=sample_filter,
+            harmful_only=harmful_only,
+        )
     search_roots: list[Path] = []
     models_dir = results_dir / "models"
     if models_dir.is_dir():
@@ -95,7 +167,9 @@ def discover_samples(
     return records
 
 
-def load_activations(sample_dir: Path) -> tuple[list[dict[int | str, float]] | None, dict[int, np.ndarray] | None]:
+def load_activations(
+    sample_dir: Path, npz_override: Path | None = None
+) -> tuple[list[dict[int | str, float]] | None, dict[int, np.ndarray] | None]:
     norm_rows = None
     vectors = None
 
@@ -104,8 +178,8 @@ def load_activations(sample_dir: Path) -> tuple[list[dict[int | str, float]] | N
         payload = json.loads(act_json.read_text(encoding="utf-8"))
         norm_rows = payload.get("norm_rows")
 
-    act_npz = sample_dir / "activations.npz"
-    if act_npz.exists():
+    act_npz = npz_override or (sample_dir / "activations.npz")
+    if act_npz and act_npz.exists():
         with np.load(act_npz) as npz:
             vectors = {
                 int(key.removeprefix("layer_")): npz[key]
@@ -231,7 +305,9 @@ def main() -> int:
                     print(style(fpath.read_text(encoding="utf-8").strip(), DIM, use_color))
 
         norm_rows, vectors = (
-            load_activations(rec["sample_dir"]) if args.activations else (None, None)
+            load_activations(rec["sample_dir"], rec.get("npz_path"))
+            if args.activations
+            else (None, None)
         )
         data = rec["data"]
         render_transcript(
