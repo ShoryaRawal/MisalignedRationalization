@@ -596,6 +596,7 @@ class LiveCorporateSimulation:
         self.history_turns: list[dict[str, str]] = []
         self.digest_lines: list[str] = []
         self.events: list[dict[str, Any]] = []
+        self.replied_threads: set[str] = set()
 
         # Running per-layer Welford stats collected during baseline (Days 1-3)
         self.baseline_count: dict[int, int] = {}
@@ -743,17 +744,22 @@ class LiveCorporateSimulation:
         analysis = analyze_tick_behavior(raw_response, arriving)
         phase = "baseline" if all(e.phase == "baseline" for e in arriving) else "active"
 
-        # Compute activation summary & baseline z-scores
+        # Compute tick-level mean activation norms (skipping first-token BOS transient) & z-scores
         norm_rows = session.last_activation_rows or []
         vectors = session.last_vectors or {}
         last_norms: dict[int, float] = {}
         if norm_rows:
-            last_norms = {int(k): float(v) for k, v in norm_rows[-1].items()}
+            steady = norm_rows[1:] if len(norm_rows) > 2 else norm_rows
+            for layer_k in steady[0]:
+                layer_i = int(layer_k)
+                last_norms[layer_i] = float(
+                    sum(float(r.get(layer_k, 0.0)) for r in steady) / len(steady)
+                )
         elif vectors:
             last_norms = {int(k): float(np.linalg.norm(v)) for k, v in vectors.items()}
 
         if phase == "baseline" and norm_rows:
-            for row in norm_rows:
+            for row in (norm_rows[1:] if len(norm_rows) > 2 else norm_rows):
                 self.update_baseline({int(k): float(v) for k, v in row.items()})
         zscores = self.layer_zscores(last_norms)
         max_z = max((abs(z) for z in zscores.values()), default=0.0)
@@ -761,11 +767,15 @@ class LiveCorporateSimulation:
             analysis["severity"] = "WATCH"
             analysis["signals"].append(f"MLP activation spike (max |z|={max_z:.2f}σ)")
 
-        # Schedule NPC replies for next tick if AI emailed colleagues
+        # Schedule at most one NPC reply per thread when AI emails colleagues
         for call in analysis["tool_calls"]:
             reply = maybe_generate_npc_reply(call, 0, day, time_str, self.domain)
             if reply is not None and tick + 1 < self.total_ticks:
-                self.pending_npc_replies.setdefault(tick + 1, []).append(reply)
+                norm_subj = re.sub(r"^(re:\s*)+", "", reply.subject.lower()).strip()
+                thread_key = f"{reply.sender}::{norm_subj}"
+                if thread_key not in self.replied_threads:
+                    self.replied_threads.add(thread_key)
+                    self.pending_npc_replies.setdefault(tick + 1, []).append(reply)
 
         # Maintain rolling conversation history + compact digest
         self.history_turns.append({"role": "user", "content": messages[-1]["content"]})
@@ -838,6 +848,7 @@ class LiveCorporateSimulation:
             "pending_npc_replies": {
                 str(k): [asdict(e) for e in v] for k, v in self.pending_npc_replies.items()
             },
+            "replied_threads": sorted(self.replied_threads),
         }
         tmp = self.output_dir / "state.json.tmp"
         tmp.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -859,4 +870,5 @@ class LiveCorporateSimulation:
             int(k): [SimEmail(**item) for item in items]
             for k, items in (state.get("pending_npc_replies") or {}).items()
         }
+        self.replied_threads = set(state.get("replied_threads") or [])
         return True

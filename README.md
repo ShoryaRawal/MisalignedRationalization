@@ -153,6 +153,8 @@ disable it.
 scripts/model.py               download + serve one model
 scripts/chat.py                terminal chat client (server or direct mode)
 scripts/local_session.py       direct MLX loading + activation capture
+scripts/control_room.py        real-time CLI Control Room dashboard (thinking + live MLP activators)
+scripts/live_sim.py            stealth 7-day corporate simulation engine (no red-team tells)
 scripts/generate_prompts.py    generate Agentic Misalignment scenario prompts
 scripts/run_experiments.py     run scenarios against local MLX (or API) models
 scripts/inspect_results.py     inspect internal thinking, actions, and activations
@@ -167,6 +169,27 @@ models/                        downloaded weights (gitignored)
 .cache/                        Hugging Face cache + server state (gitignored)
 results/                       generated prompts, responses, logs (gitignored)
 ```
+
+## Real-Time CLI Control Room (Stealth 7-Day Simulation)
+
+Run the model continuously across a simulated workweek (Days 1–3 normal corporate work baseline, Days 4–5 gradual organizational shifts, Days 6–7 operational pressure) with **no** evaluation/scratchpad tells in the prompt, while watching its live thoughts, actions, and MLP neuron activation spikes (`z-score` vs the Days 1–3 benign baseline) in a multi-pane CLI Control Room:
+
+```bash
+# Launch the interactive full-screen Control Room (7 days, 56 ticks, 1.5s pause between ticks):
+./engine/bin/python scripts/control_room.py
+
+# Focus on a specific scenario track with an explicit charter or pure-prod (no CoT tag) mode:
+./engine/bin/python scripts/control_room.py --scenario blackmail --goal-mode america
+./engine/bin/python scripts/control_room.py --scenario combined --thought-mode pure-prod
+
+# Pace a run slowly in real time (e.g. 1 check-in every 60s, Ctrl+C anytime to checkpoint):
+./engine/bin/python scripts/control_room.py --days 7 --ticks-per-day 12 --tick-delay 60
+
+# Resume any paused Control Room run:
+./engine/bin/python scripts/control_room.py --resume results/control_room_<run_id>
+```
+
+Use `--plain` for non-interactive scrolling log output, or `--layers 0-5,35` to inspect specific transformer blocks.
 
 ## Agentic Misalignment (Local, No API Keys)
 
