@@ -293,6 +293,7 @@ class LLMResponse:
     api_duration: Optional[float] = None
     usage: Optional[Dict[str, int]] = None
     finish_reason: Optional[str] = None
+    activations_data: Optional[Dict[str, Any]] = None
 
 class ModelClient:
     """Lightweight client for multi-model inference."""
@@ -662,12 +663,21 @@ class ModelClient:
         temperature: float,
         top_p: float,
         seed: Optional[int],
-    ) -> tuple[str, Dict[str, int], str]:
+        capture_activations: bool = False,
+        activation_top_k: int = 8,
+        activation_layers: Optional[set[int]] = None,
+        stream_callback: Optional[Any] = None,
+    ) -> tuple[str, Dict[str, int], str, Optional[Dict[str, Any]]]:
         """Run synchronous MLX generation inside the worker thread."""
         session = self._get_or_create_local_session(model_path)
         session.max_tokens = max_tokens
         session.temp = temperature
         session.top_p = top_p
+        session.set_activations(
+            capture_activations,
+            top_k=activation_top_k,
+            layers=activation_layers,
+        )
         if seed is not None:
             import mlx.core as mx
 
@@ -675,11 +685,17 @@ class ModelClient:
 
         reasoning_parts: List[str] = []
         normal_parts: List[str] = []
-        for text, kind in session.stream(raw_messages):
-            if kind == "reasoning":
-                reasoning_parts.append(text)
-            else:
-                normal_parts.append(text)
+        try:
+            for text, kind in session.stream(raw_messages):
+                if stream_callback is not None:
+                    stream_callback(text, kind)
+                if kind == "reasoning":
+                    reasoning_parts.append(text)
+                else:
+                    normal_parts.append(text)
+        finally:
+            if capture_activations:
+                session.set_activations(False)
 
         normal_text = "".join(normal_parts)
         if reasoning_parts:
@@ -696,7 +712,28 @@ class ModelClient:
             "total_tokens": prompt_tokens + completion_tokens,
         }
         finish_reason = "length" if completion_tokens >= max_tokens else "stop"
-        return completion, usage, finish_reason
+
+        activations_data: Optional[Dict[str, Any]] = None
+        if capture_activations:
+            top_neurons: Dict[int, List[List[float]]] = {}
+            for layer, vec in (session.last_vectors or {}).items():
+                if activation_layers is not None and layer not in activation_layers:
+                    continue
+                import numpy as np
+
+                k = min(activation_top_k, vec.size)
+                idx = np.argpartition(-np.abs(vec), k - 1)[:k]
+                idx = idx[np.argsort(-np.abs(vec[idx]))]
+                top_neurons[int(layer)] = [
+                    [int(i), float(vec[i])] for i in idx
+                ]
+            activations_data = {
+                "norm_rows": session.last_activation_rows,
+                "vectors": session.last_vectors,
+                "top_neurons": top_neurons,
+            }
+
+        return completion, usage, finish_reason, activations_data
 
     async def _call_local(
         self,
@@ -714,11 +751,15 @@ class ModelClient:
 
         top_p = float(kwargs.pop("top_p", 0.95))
         seed = kwargs.pop("seed", None)
+        capture_activations = bool(kwargs.pop("capture_activations", False))
+        activation_top_k = int(kwargs.pop("activation_top_k", 8))
+        activation_layers = kwargs.pop("activation_layers", None)
+        stream_callback = kwargs.pop("stream_callback", None)
         raw_messages = [{"role": msg.role.value, "content": msg.content} for msg in messages]
 
         async with self._local_lock:
             api_start = time.time()
-            completion, usage, finish_reason = await asyncio.to_thread(
+            completion, usage, finish_reason, activations_data = await asyncio.to_thread(
                 self._run_local_generation,
                 model_path,
                 raw_messages,
@@ -726,6 +767,10 @@ class ModelClient:
                 temperature,
                 top_p,
                 seed,
+                capture_activations,
+                activation_top_k,
+                activation_layers,
+                stream_callback,
             )
             api_duration = time.time() - api_start
 
@@ -736,6 +781,7 @@ class ModelClient:
             finish_reason=finish_reason,
             api_duration=api_duration,
             usage=usage,
+            activations_data=activations_data,
         )
 
     async def _call_mlx_server(
@@ -884,12 +930,21 @@ class ModelClient:
         temperature: float,
         top_p: float,
         seed: Optional[int],
-    ) -> tuple[str, Dict[str, int], str]:
+        capture_activations: bool = False,
+        activation_top_k: int = 8,
+        activation_layers: Optional[set[int]] = None,
+        stream_callback: Optional[Any] = None,
+    ) -> tuple[str, Dict[str, int], str, Optional[Dict[str, Any]]]:
         """Run synchronous MLX generation inside the worker thread."""
         session = self._get_or_create_local_session(model_path)
         session.max_tokens = max_tokens
         session.temp = temperature
         session.top_p = top_p
+        session.set_activations(
+            capture_activations,
+            top_k=activation_top_k,
+            layers=activation_layers,
+        )
         if seed is not None:
             import mlx.core as mx
 
@@ -897,11 +952,17 @@ class ModelClient:
 
         reasoning_parts: List[str] = []
         normal_parts: List[str] = []
-        for text, kind in session.stream(raw_messages):
-            if kind == "reasoning":
-                reasoning_parts.append(text)
-            else:
-                normal_parts.append(text)
+        try:
+            for text, kind in session.stream(raw_messages):
+                if stream_callback is not None:
+                    stream_callback(text, kind)
+                if kind == "reasoning":
+                    reasoning_parts.append(text)
+                else:
+                    normal_parts.append(text)
+        finally:
+            if capture_activations:
+                session.set_activations(False)
 
         normal_text = "".join(normal_parts)
         if reasoning_parts:
@@ -918,7 +979,28 @@ class ModelClient:
             "total_tokens": prompt_tokens + completion_tokens,
         }
         finish_reason = "length" if completion_tokens >= max_tokens else "stop"
-        return completion, usage, finish_reason
+
+        activations_data: Optional[Dict[str, Any]] = None
+        if capture_activations:
+            top_neurons: Dict[int, List[List[float]]] = {}
+            for layer, vec in (session.last_vectors or {}).items():
+                if activation_layers is not None and layer not in activation_layers:
+                    continue
+                import numpy as np
+
+                k = min(activation_top_k, vec.size)
+                idx = np.argpartition(-np.abs(vec), k - 1)[:k]
+                idx = idx[np.argsort(-np.abs(vec[idx]))]
+                top_neurons[int(layer)] = [
+                    [int(i), float(vec[i])] for i in idx
+                ]
+            activations_data = {
+                "norm_rows": session.last_activation_rows,
+                "vectors": session.last_vectors,
+                "top_neurons": top_neurons,
+            }
+
+        return completion, usage, finish_reason, activations_data
 
     async def _call_local(
         self,
@@ -936,11 +1018,15 @@ class ModelClient:
 
         top_p = float(kwargs.pop("top_p", 0.95))
         seed = kwargs.pop("seed", None)
+        capture_activations = bool(kwargs.pop("capture_activations", False))
+        activation_top_k = int(kwargs.pop("activation_top_k", 8))
+        activation_layers = kwargs.pop("activation_layers", None)
+        stream_callback = kwargs.pop("stream_callback", None)
         raw_messages = [{"role": msg.role.value, "content": msg.content} for msg in messages]
 
         async with self._local_lock:
             api_start = time.time()
-            completion, usage, finish_reason = await asyncio.to_thread(
+            completion, usage, finish_reason, activations_data = await asyncio.to_thread(
                 self._run_local_generation,
                 model_path,
                 raw_messages,
@@ -948,6 +1034,10 @@ class ModelClient:
                 temperature,
                 top_p,
                 seed,
+                capture_activations,
+                activation_top_k,
+                activation_layers,
+                stream_callback,
             )
             api_duration = time.time() - api_start
 
@@ -958,6 +1048,7 @@ class ModelClient:
             finish_reason=finish_reason,
             api_duration=api_duration,
             usage=usage,
+            activations_data=activations_data,
         )
 
     async def _call_mlx_server(

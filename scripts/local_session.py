@@ -132,6 +132,8 @@ class LocalSession:
         self.temp = temp
         self.top_p = top_p
         self.template_args = json.loads(chat_template_args) if chat_template_args else {}
+        self.top_k = top_k
+        self.layers = layers
         self.recorder = (
             ActivationRecorder(self.model, top_k=top_k, layers=layers)
             if activations
@@ -146,6 +148,30 @@ class LocalSession:
 
         if seed is not None:
             mx.random.seed(seed)
+
+    def set_activations(
+        self,
+        enabled: bool,
+        top_k: int | None = None,
+        layers: set[int] | None = None,
+    ) -> None:
+        """Enable or disable MLP activation recording for subsequent stream() calls."""
+        global _CURRENT_RECORDER
+        if not enabled:
+            self.recorder = None
+            _CURRENT_RECORDER = None
+            return
+        if top_k is not None:
+            self.top_k = top_k
+        if layers is not None:
+            self.layers = layers
+        if self.recorder is None or layers is not None:
+            self.recorder = ActivationRecorder(
+                self.model, top_k=self.top_k, layers=self.layers
+            )
+        else:
+            self.recorder.top_k = self.top_k
+            _CURRENT_RECORDER = self.recorder
 
     def reset(self) -> None:
         self.cache = None
@@ -200,7 +226,13 @@ class LocalSession:
         generated: list[int] = []
         rows: list[dict[int, float]] = []
         completed = False
-        self.last_usage = {}
+        self.last_activation_rows = rows
+        self.last_usage = {
+            "prompt_tokens": len(prompt_ids),
+            "cached_tokens": start,
+            "completion_tokens": 0,
+            "tps": 0.0,
+        }
         self.last_vectors = {}
         last_tps = 0.0
 
@@ -216,6 +248,13 @@ class LocalSession:
                 generated.append(gen.token)
                 if self.recorder is not None:
                     rows.append(self.recorder.norms())
+                last_tps = gen.generation_tps
+                self.last_usage = {
+                    "prompt_tokens": len(prompt_ids),
+                    "cached_tokens": start,
+                    "completion_tokens": len(generated),
+                    "tps": last_tps,
+                }
 
                 if gen.text:
                     state, segments = TextStateMachine.split(state, gen.text)

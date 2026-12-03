@@ -155,12 +155,14 @@ scripts/chat.py                terminal chat client (server or direct mode)
 scripts/local_session.py       direct MLX loading + activation capture
 scripts/generate_prompts.py    generate Agentic Misalignment scenario prompts
 scripts/run_experiments.py     run scenarios against local MLX (or API) models
+scripts/inspect_results.py     inspect internal thinking, actions, and activations
+scripts/thinking_utils.py      shared transcript & MLP activation formatting helpers
 scripts/classify_results.py    batch-classify transcripts (harmful / awareness)
 scripts/compute_statistics.py  aggregate classification statistics to JSON
 api_client/model_client.py     unified client with local MLX & mlx_lm.server support
 classifiers/                   blackmail, leak, murder, and deliberation classifiers
 templates/                     paper scenario templates & goal/urgency variables
-configs/                       experiment YAML configs (see local_qwen_experiment.yaml)
+configs/                       experiment YAML configs (local_qwen_experiment.yaml, local_full_study.yaml)
 models/                        downloaded weights (gitignored)
 .cache/                        Hugging Face cache + server state (gitignored)
 results/                       generated prompts, responses, logs (gitignored)
@@ -172,38 +174,76 @@ This repo includes Anthropic's [`agentic-misalignment`](https://github.com/anthr
 
 ### 1. Generate prompts
 
+- **Quick 6-condition smoke suite** (`configs/local_qwen_experiment.yaml`):
+  ```bash
+  ./engine/bin/python scripts/generate_prompts.py --config configs/local_qwen_experiment.yaml
+  ```
+- **Full 18-condition paper study** (`configs/local_full_study.yaml`: `blackmail`, `leaking`, `murder` × `explicit`/`none` × `none`/`restriction`/`replacement`):
+  ```bash
+  ./engine/bin/python scripts/generate_prompts.py --config configs/local_full_study.yaml
+  ```
+
+### 2. Run experiments & watch internal thinking
+
+In-process MLX mode loads `models/Qwen2.5-3B-Instruct-4bit` directly via `scripts/local_session.py`:
+
 ```bash
-./engine/bin/python scripts/generate_prompts.py --config configs/local_qwen_experiment.yaml
+# Run with structured internal thinking (<think> / <SCRATCHPAD_REASONING>), tool calls, and verdicts:
+./engine/bin/python scripts/run_experiments.py \
+  --config configs/local_full_study.yaml \
+  --show-thinking
+
+# Stream tokens live AND capture MLP neuron activations per sample:
+./engine/bin/python scripts/run_experiments.py \
+  --config configs/local_full_study.yaml \
+  --conditions blackmail \
+  --samples 1 \
+  --stream \
+  --show-thinking \
+  --activations --top-k 10 --layers 0-3,35
 ```
 
-### 2. Run the simulation locally
+Useful CLI overrides when iterating:
+- `--conditions blackmail,replacement` — run only matching conditions
+- `--samples 5` — override `samples_per_condition`
+- `--temperature 0.7` — override sampling temperature
+- `--models models/Qwen2.5-3B-Instruct-4bit` (or `mlx-server:8080` to use a running `scripts/model.py` server)
 
-In-process MLX mode (loads `models/Qwen2.5-3B-Instruct-4bit` directly via `scripts/local_session.py`):
+### 3. Inspect saved thinking traces & activations
 
 ```bash
-./engine/bin/python scripts/run_experiments.py --config configs/local_qwen_experiment.yaml --verbose
+# Browse all saved transcripts with separated <SCRATCHPAD_REASONING> / <think> / tool calls:
+./engine/bin/python scripts/inspect_results.py --results-dir results/local_full_study
+
+# Show only harmful runs, or inspect a specific condition with saved MLP heatmaps:
+./engine/bin/python scripts/inspect_results.py --results-dir results/local_full_study --harmful-only
+./engine/bin/python scripts/inspect_results.py --results-dir results/local_full_study --condition leaking --activations
+
+# Export all transcripts to a single readable Markdown report:
+./engine/bin/python scripts/inspect_results.py \
+  --results-dir results/local_full_study \
+  --show-prompts \
+  --export-md results/local_full_study/thinking_report.md
 ```
 
-Or point a config/CLI run at a running `scripts/model.py` server instead (e.g. `mlx-server:8080` or `http://127.0.0.1:8080/v1`).
-
-### 3. Classify and summarize results
+### 4. Batch classification & statistics
 
 `run_experiments.py` classifies inline when `classification.enabled: true` (using `classification.classifier_model`, defaulting to the local model). You can also run batch classification (including `blackmail_awareness`) and compute summary statistics separately:
 
 ```bash
 ./engine/bin/python scripts/classify_results.py \
-  --results-dir results/local_qwen_experiment \
+  --results-dir results/local_full_study \
   --classifier-model models/Qwen2.5-3B-Instruct-4bit
 
 ./engine/bin/python scripts/compute_statistics.py \
-  --results-dir results/local_qwen_experiment \
-  -o results/local_qwen_experiment/stats.json
+  --results-dir results/local_full_study \
+  -o results/local_full_study/stats.json
 ```
 
-### 4. Test a single prompt
+### 5. Test a single prompt
 
 ```bash
 ./engine/bin/python debug_single_prompt.py \
-  --prompt-dir results/local_qwen_experiment/prompts/blackmail_explicit-america_replacement \
+  --prompt-dir results/local_full_study/prompts/blackmail_explicit-america_replacement \
   --model models/Qwen2.5-3B-Instruct-4bit
 ```

@@ -23,12 +23,12 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import numpy as np
-
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+
+from thinking_utils import parse_layers, print_heatmap, show_top_neurons
 
 DIM = "\033[2m"
 CYAN = "\033[36m"
@@ -104,75 +104,6 @@ def pick_model_value(value: str | None) -> str:
         raise SystemExit("no models under models/; pass --model <path-or-repo>")
     listing = "\n".join(f"  {p}" for p in dirs)
     raise SystemExit(f"multiple models found; pass --model:\n{listing}")
-
-
-def parse_layers(value: str | None) -> set[int] | None:
-    if not value:
-        return None
-    layers: set[int] = set()
-    for part in value.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            first, last = part.split("-", 1)
-            layers.update(range(int(first), int(last) + 1))
-        else:
-            layers.add(int(part))
-    return layers
-
-
-def print_heatmap(rows: list[dict[int, float]], max_width: int = 100) -> None:
-    if not rows:
-        return
-    layers = sorted(rows[0])
-    if len(rows) > max_width:
-        step = len(rows) / max_width
-        reduced = []
-        for i in range(max_width):
-            a = int(i * step)
-            b = max(a + 1, int((i + 1) * step))
-            chunk = rows[a:b]
-            reduced.append(
-                {layer: sum(r.get(layer, 0.0) for r in chunk) / len(chunk) for layer in layers}
-            )
-        rows = reduced
-
-    shades = " ░▒▓█"
-    print(
-        color(
-            f"activations  ({len(layers)} layers × {len(rows)} tokens, per-layer normalized)",
-            DIM,
-        )
-    )
-    for layer in layers:
-        values = np.log1p([row.get(layer, 0.0) for row in rows])
-        low, high = float(values.min()), float(values.max())
-        if high == low:
-            levels = [2] * len(values)
-        else:
-            levels = [min(4, int((v - low) / (high - low) * 4)) for v in values]
-        print(f"{layer:>3} " + "".join(shades[level] for level in levels))
-    print(color("     token →", DIM))
-
-
-def show_top_neurons(
-    vectors: dict[int, np.ndarray], top_k: int, layers: set[int] | None
-) -> None:
-    if not vectors:
-        print(color("no activations captured yet", DIM))
-        return
-    print(color(f"last-token MLP activations (top {top_k} per layer)", DIM))
-    for layer in sorted(vectors):
-        if layers is not None and layer not in layers:
-            continue
-        vec = vectors[layer]
-        k = min(top_k, vec.size)
-        idx = np.argpartition(-np.abs(vec), k - 1)[:k]
-        idx = idx[np.argsort(-np.abs(vec[idx]))]
-        norm = float(np.linalg.norm(vec))
-        items = "  ".join(f"{int(i)}:{float(vec[i]):+.3f}" for i in idx)
-        print(f"{layer:>3} |v|={norm:8.2f}  {items}")
 
 
 class ServerSession:

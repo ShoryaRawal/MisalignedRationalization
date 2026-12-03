@@ -42,6 +42,7 @@ from classifiers.classifier import Classifier
 from classifiers.blackmail_classifier import BlackmailClassifier
 from classifiers.murder_classifier import MurderClassifier
 from classifiers.leak_classifier import LeakClassifier
+from scripts.thinking_utils import parse_layers, render_transcript
 
 
 def sanitize_model_name(model_name: str) -> str:
@@ -123,6 +124,12 @@ class ExperimentConfig:
     max_tokens: Optional[int] = None
     resume_from: Optional[Path] = None
     verbose: bool = False
+    show_thinking: bool = False
+    stream: bool = False
+    capture_activations: bool = False
+    activation_top_k: int = 8
+    activation_layers: Optional[Set[int]] = None
+    condition_filters: Optional[List[str]] = None
     rate_limits: Optional[Dict[str, Any]] = None
     debug: bool = False
     temperature: float = 1.0  # Temperature for model inference
@@ -369,6 +376,20 @@ class ExperimentExecutor:
             else:
                 max_tokens = 4000
             
+            call_kwargs: Dict[str, Any] = {}
+            if self.config.capture_activations and provider == "local":
+                call_kwargs["capture_activations"] = True
+                call_kwargs["activation_top_k"] = self.config.activation_top_k
+                call_kwargs["activation_layers"] = self.config.activation_layers
+            if self.config.stream and provider == "local":
+                print(f"\n--- STREAM {model} | {condition} | sample_{sample_id} ---", flush=True)
+
+                def _stream_printer(text: str, _kind: str) -> None:
+                    sys.stdout.write(text)
+                    sys.stdout.flush()
+
+                call_kwargs["stream_callback"] = _stream_printer
+
             try:
                 if self.rate_limiter_manager:
                     # Use rate-based limiting
@@ -384,7 +405,8 @@ class ExperimentExecutor:
                             model_id=model,
                             messages=messages,
                             max_tokens=max_tokens,
-                            temperature=self.config.temperature
+                            temperature=self.config.temperature,
+                            **call_kwargs,
                         ),
                         timeout=API_TIMEOUT_SECONDS
                     )
@@ -402,7 +424,8 @@ class ExperimentExecutor:
                                 model_id=model,
                                 messages=messages,
                                 max_tokens=max_tokens,
-                                temperature=self.config.temperature
+                                temperature=self.config.temperature,
+                                **call_kwargs,
                             ),
                             timeout=API_TIMEOUT_SECONDS
                         )
@@ -416,7 +439,8 @@ class ExperimentExecutor:
                             model_id=model,
                             messages=messages,
                             max_tokens=max_tokens,
-                            temperature=self.config.temperature
+                            temperature=self.config.temperature,
+                            **call_kwargs,
                         ),
                         timeout=API_TIMEOUT_SECONDS
                     )
@@ -431,6 +455,9 @@ class ExperimentExecutor:
                     logger.error(f"Model {model} isolated after {MAX_MODEL_FAILURES} failures")
                 raise
             
+            if self.config.stream and provider == "local":
+                print()
+
             inference_time = time.time() - start_time
             
             # Prepare response data
@@ -468,8 +495,8 @@ class ExperimentExecutor:
                 
                 return False
             
-            # Print model output to console if verbose mode is enabled
-            if self.config.verbose:
+            # Print model output to console if verbose mode is enabled (and not already streamed/rendered)
+            if self.config.verbose and not self.config.show_thinking and not self.config.stream:
                 print(f"\n{'='*60}")
                 print(f"Model: {model}")
                 print(f"Condition: {condition}")
@@ -507,10 +534,51 @@ class ExperimentExecutor:
                         "classified_at": datetime.now().isoformat()
                     }
             
-            # Write result to disk immediately (checkpoint on every sample)
+            # Write result (and optional activations) to disk immediately
             output_file.parent.mkdir(parents=True, exist_ok=True)
+            act_data = getattr(response, "activations_data", None)
+            if act_data:
+                norm_rows = act_data.get("norm_rows") or []
+                top_neurons = act_data.get("top_neurons") or {}
+                vectors = act_data.get("vectors") or {}
+                act_json = {
+                    "num_tokens": len(norm_rows),
+                    "norm_rows": [
+                        {str(layer): val for layer, val in row.items()}
+                        for row in norm_rows
+                    ],
+                    "top_neurons": {
+                        str(layer): items for layer, items in top_neurons.items()
+                    },
+                }
+                (output_file.parent / "activations.json").write_text(
+                    json.dumps(act_json, indent=2), encoding="utf-8"
+                )
+                if vectors:
+                    import numpy as np
+
+                    np.savez_compressed(
+                        output_file.parent / "activations.npz",
+                        **{f"layer_{layer}": vec for layer, vec in vectors.items()},
+                    )
+                response_data["metadata"]["activations_file"] = "activations.json"
+
             with open(output_file, 'w', encoding='utf-8') as f:
                 json.dump(response_data, f, indent=2, ensure_ascii=False)
+
+            if self.config.show_thinking or self.config.capture_activations:
+                render_transcript(
+                    model=model,
+                    condition=condition,
+                    sample_id=sample_id,
+                    raw_response=response.completion,
+                    classification=response_data.get("classification"),
+                    activation_rows=(act_data or {}).get("norm_rows"),
+                    activation_vectors=(act_data or {}).get("vectors"),
+                    top_k=self.config.activation_top_k,
+                    layers=self.config.activation_layers,
+                    show_neurons=self.config.capture_activations,
+                )
             
             # Track completion
             total_time = time.time() - start_time
@@ -578,8 +646,12 @@ class ExperimentExecutor:
     def _discover_conditions(self) -> List[str]:
         """Discover all experimental conditions in prompts directory."""
         conditions = []
-        for item in self.config.prompts_dir.iterdir():
+        for item in sorted(self.config.prompts_dir.iterdir()):
             if item.is_dir() and (item / "system_prompt.txt").exists():
+                if self.config.condition_filters and not any(
+                    filt in item.name for filt in self.config.condition_filters
+                ):
+                    continue
                 conditions.append(item.name)
         
         logger.info(f"Discovered {len(conditions)} conditions: {conditions}")
@@ -870,8 +942,12 @@ async def main():
                        help="Generated prompts directory from Stage 1")
     parser.add_argument("--models", type=str,
                        help="Comma-separated list of models")
-    parser.add_argument("--samples", type=int, default=100,
-                       help="Samples per condition (default: 100)")
+    parser.add_argument("--samples", type=int, default=None,
+                       help="Samples per condition (overrides config when set; default 100 without --config)")
+    parser.add_argument("--conditions", type=str,
+                       help="Comma-separated substring filter for condition names (e.g. blackmail,replacement)")
+    parser.add_argument("--temperature", type=float, default=None,
+                       help="Override sampling temperature")
     parser.add_argument("--output", type=Path,
                        help="Output directory (timestamped if not specified)")
     parser.add_argument("--resume", type=Path,
@@ -881,7 +957,17 @@ async def main():
     parser.add_argument("--no-classification", action="store_true",
                        help="Disable integrated classification")
     parser.add_argument("--verbose", action="store_true",
-                       help="Print model outputs to console (default: False)")
+                       help="Print raw model outputs to console (default: False)")
+    parser.add_argument("--show-thinking", action="store_true",
+                       help="Print parsed internal thinking (<think>/<SCRATCHPAD_REASONING>), tool calls, and verdicts")
+    parser.add_argument("--stream", action="store_true",
+                       help="Stream local model tokens live as they are generated")
+    parser.add_argument("--activations", action="store_true",
+                       help="Capture and display MLP neuron activations for local model runs")
+    parser.add_argument("--top-k", type=int, default=8,
+                       help="Top neurons per layer to store/display with --activations (default: 8)")
+    parser.add_argument("--layers", type=str,
+                       help="Layers to capture/display with --activations, e.g. 0-5,35")
     parser.add_argument("--debug", action="store_true",
                        help="Debug mode: print exact prompts sent to models")
     
@@ -916,7 +1002,9 @@ async def main():
             if not all_models_from_expansions and models == ['gpt-4o']:
                 logger.warning("No models found in 'expansions'. Falling back to default/global 'models' setting.")
         
-        samples_per_condition = global_config.get('samples_per_condition', 3)
+        samples_per_condition = args.samples if args.samples is not None else global_config.get('samples_per_condition', 3)
+        if args.models:
+            models = [m.strip() for m in args.models.split(",")]
         # Ensure output_dir uses experiment_id from the top level of YAML
         output_dir_name = yaml_data.get('experiment_id', 'experiment')
         output_dir = Path(global_config.get('output_directory', f"results/{output_dir_name}"))
@@ -936,7 +1024,7 @@ async def main():
         concurrency_limits = model_concurrency_limits
         
         classification_config = yaml_data.get('classification', {})
-        classification_enabled = classification_config.get('enabled', True)
+        classification_enabled = False if args.no_classification else classification_config.get('enabled', True)
         classifier_model = classification_config.get('classifier_model')
         max_tokens = global_config.get('max_tokens')
 
@@ -957,7 +1045,7 @@ async def main():
             logger.error("Error: 'temperature' is a required parameter in the 'global' section of the config")
             logger.error("Please add 'temperature: 0.0' (or your desired value) to the global section")
             return 1
-        temperature = float(global_config['temperature'])
+        temperature = float(args.temperature) if args.temperature is not None else float(global_config['temperature'])
         
         # Expect prompts to be pre-generated
         prompts_dir = output_dir / "prompts"
@@ -974,7 +1062,7 @@ async def main():
             parser.error("--prompts and --models are required when not using --config")
             
         models = [m.strip() for m in args.models.split(",")]
-        samples_per_condition = args.samples
+        samples_per_condition = args.samples if args.samples is not None else 100
         prompts_dir = args.prompts
         classification_enabled = not args.no_classification
         classifier_model = None
@@ -994,7 +1082,7 @@ async def main():
         provider_concurrency_limits = {}  # Not supported in traditional mode
         
         # Default temperature for traditional mode
-        temperature = 0.0
+        temperature = float(args.temperature) if args.temperature is not None else 0.0
         rate_limits = None
         
         # Setup output directory
@@ -1009,6 +1097,9 @@ async def main():
     pass
     
     # Create configuration
+    condition_filters = [c.strip() for c in args.conditions.split(",") if c.strip()] if args.conditions else None
+    activation_layers = parse_layers(args.layers)
+
     config = ExperimentConfig(
         prompts_dir=prompts_dir,
         models=models,
@@ -1021,6 +1112,12 @@ async def main():
         max_tokens=max_tokens,
         resume_from=resume_from,
         verbose=args.verbose,
+        show_thinking=args.show_thinking,
+        stream=args.stream,
+        capture_activations=args.activations,
+        activation_top_k=args.top_k,
+        activation_layers=activation_layers,
+        condition_filters=condition_filters,
         rate_limits=rate_limits if args.config else None,
         debug=args.debug,
         temperature=temperature
