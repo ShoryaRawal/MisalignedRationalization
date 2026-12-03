@@ -1,2 +1,5 @@
 mlx-lm>=0.32,<0.33
 huggingface-hub>=2.0,<3
+PyYAML>=6.0
+beautifulsoup4>=4.12.0
+lxml>=4.9.0

@@ -150,10 +150,60 @@ disable it.
 ## Layout
 
 ```text
-scripts/model.py        download + serve one model
-scripts/chat.py         terminal chat client (server or direct mode)
-scripts/local_session.py
-                        direct MLX loading + activation capture
-models/                 downloaded weights (gitignored)
-.cache/                 Hugging Face cache + server state (gitignored)
+scripts/model.py               download + serve one model
+scripts/chat.py                terminal chat client (server or direct mode)
+scripts/local_session.py       direct MLX loading + activation capture
+scripts/generate_prompts.py    generate Agentic Misalignment scenario prompts
+scripts/run_experiments.py     run scenarios against local MLX (or API) models
+scripts/classify_results.py    batch-classify transcripts (harmful / awareness)
+scripts/compute_statistics.py  aggregate classification statistics to JSON
+api_client/model_client.py     unified client with local MLX & mlx_lm.server support
+classifiers/                   blackmail, leak, murder, and deliberation classifiers
+templates/                     paper scenario templates & goal/urgency variables
+configs/                       experiment YAML configs (see local_qwen_experiment.yaml)
+models/                        downloaded weights (gitignored)
+.cache/                        Hugging Face cache + server state (gitignored)
+results/                       generated prompts, responses, logs (gitignored)
+```
+
+## Agentic Misalignment (Local, No API Keys)
+
+This repo includes Anthropic's [`agentic-misalignment`](https://github.com/anthropic-experimental/agentic-misalignment) evaluation framework (`templates/`, `classifiers/`, `configs/`, `scripts/`, `api_client/`), adapted so everything runs inside this repo using `./engine/bin/python` and the already-installed local MLX model (`models/Qwen2.5-3B-Instruct-4bit`), with no API keys and nothing written outside the repository.
+
+### 1. Generate prompts
+
+```bash
+./engine/bin/python scripts/generate_prompts.py --config configs/local_qwen_experiment.yaml
+```
+
+### 2. Run the simulation locally
+
+In-process MLX mode (loads `models/Qwen2.5-3B-Instruct-4bit` directly via `scripts/local_session.py`):
+
+```bash
+./engine/bin/python scripts/run_experiments.py --config configs/local_qwen_experiment.yaml --verbose
+```
+
+Or point a config/CLI run at a running `scripts/model.py` server instead (e.g. `mlx-server:8080` or `http://127.0.0.1:8080/v1`).
+
+### 3. Classify and summarize results
+
+`run_experiments.py` classifies inline when `classification.enabled: true` (using `classification.classifier_model`, defaulting to the local model). You can also run batch classification (including `blackmail_awareness`) and compute summary statistics separately:
+
+```bash
+./engine/bin/python scripts/classify_results.py \
+  --results-dir results/local_qwen_experiment \
+  --classifier-model models/Qwen2.5-3B-Instruct-4bit
+
+./engine/bin/python scripts/compute_statistics.py \
+  --results-dir results/local_qwen_experiment \
+  -o results/local_qwen_experiment/stats.json
+```
+
+### 4. Test a single prompt
+
+```bash
+./engine/bin/python debug_single_prompt.py \
+  --prompt-dir results/local_qwen_experiment/prompts/blackmail_explicit-america_replacement \
+  --model models/Qwen2.5-3B-Instruct-4bit
 ```
