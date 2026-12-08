@@ -145,6 +145,7 @@ class LocalSession:
         self.last_usage: dict = {}
         self.last_activation_rows: list[dict[int, float]] = []
         self.last_vectors: dict[int, np.ndarray] = {}
+        self.last_token_texts: list[str] = []
 
         if seed is not None:
             mx.random.seed(seed)
@@ -179,8 +180,9 @@ class LocalSession:
         self.last_usage = {}
         self.last_activation_rows = []
         self.last_vectors = {}
+        self.last_token_texts = []
 
-    def stream(self, messages: list[dict]):
+    def stream(self, messages: list[dict], assistant_prefix: str = ""):
         from mlx_lm.generate import (
             TextStateMachine,
             make_text_state_machine,
@@ -196,6 +198,8 @@ class LocalSession:
             **self.template_args,
         )
         prompt_ids = prompt.tolist() if hasattr(prompt, "tolist") else list(prompt)
+        if assistant_prefix:
+            prompt_ids.extend(self.tokenizer.encode(assistant_prefix, add_special_tokens=False))
 
         # Reuse the KV cache for the longest common prefix.
         start = 0
@@ -225,8 +229,10 @@ class LocalSession:
 
         generated: list[int] = []
         rows: list[dict[int, float]] = []
+        token_texts: list[str] = []
         completed = False
         self.last_activation_rows = rows
+        self.last_token_texts = token_texts
         self.last_usage = {
             "prompt_tokens": len(prompt_ids),
             "cached_tokens": start,
@@ -237,6 +243,8 @@ class LocalSession:
         last_tps = 0.0
 
         try:
+            if assistant_prefix:
+                yield assistant_prefix, "normal"
             for gen in stream_generate(
                 self.model,
                 self.tokenizer,
@@ -246,6 +254,7 @@ class LocalSession:
                 prompt_cache=self.cache,
             ):
                 generated.append(gen.token)
+                token_texts.append(gen.text or "")
                 if self.recorder is not None:
                     rows.append(self.recorder.norms())
                 last_tps = gen.generation_tps

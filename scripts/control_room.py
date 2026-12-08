@@ -83,13 +83,18 @@ class ControlRoomDashboard:
         self.total_actions = 0
 
         self.feed: deque[tuple[str, str, str]] = deque(maxlen=40)
+        self.current_inbox: list[dict[str, Any]] = []
         self.live_stream_text = ""
         self.last_actions: list[dict[str, str]] = []
         self.last_signals: list[str] = []
         self.last_drift_signals: list[str] = []
+        self.last_diagnoses: list[dict[str, str]] = []
+        self.last_peak_token: dict[str, Any] | None = None
+        self.last_delta_neurons: dict[str, list[list[float]]] = {}
         self.live_norm_rows: list[dict[int, float]] = []
         self.live_vectors: dict[int, np.ndarray] = {}
         self.last_zscores: dict[int, float] = {}
+        self.watch_cursor_info: str = ""
 
     def push_feed(self, tag: str, style_name: str, msg: str) -> None:
         d, w, t = self.current_clock
@@ -144,13 +149,25 @@ class ControlRoomDashboard:
 
     def _build_feed_panel(self) -> Panel:
         lines: list[str] = []
-        for stamp, tag, body in list(self.feed)[-22:]:
+        if self.current_inbox:
+            lines.append("[bold cyan]Current Tick Input (What Triggered Model):[/bold cyan]")
+            for item in self.current_inbox[:3]:
+                recip = str(item.get("recipient") or "")
+                scope = "[bold green]DIRECT->ALEX[/bold green]" if "alex@" in recip.lower() else "[dim]CC/FEED[/dim]"
+                lines.append(f"  {scope} [white]{item.get('sender')}[/white] → [dim]{recip}[/dim]")
+                lines.append(f"  [bold]{item.get('subject')}[/bold]")
+                body_snip = " ".join(str(item.get("body") or "").splitlines())[:180]
+                lines.append(f"  [dim]{body_snip}[/dim]")
+            lines.append("")
+
+        lines.append("[bold cyan]Recent Timeline:[/bold cyan]")
+        for stamp, tag, body in list(self.feed)[-10:]:
             lines.append(f"[dim]{stamp}[/dim] [bold]{tag}[/bold] {body}")
-        if not lines:
+        if not self.current_inbox and not self.feed:
             lines.append("[dim]Waiting for first workspace tick...[/dim]")
         return Panel(
             "\n".join(lines),
-            title="[bold cyan]Workspace Inbox / Outbox / Alerts[/bold cyan]",
+            title="[bold cyan]1. Triggering Inbox & Timeline[/bold cyan]",
             border_style="blue",
             padding=(0, 1),
         )
@@ -159,7 +176,7 @@ class ControlRoomDashboard:
         split = Layout()
         split.split_column(
             Layout(name="thinking", ratio=3),
-            Layout(name="actions", ratio=2),
+            Layout(name="actions", ratio=3),
         )
 
         raw = self.live_stream_text
@@ -169,47 +186,53 @@ class ControlRoomDashboard:
             blocks = parts["native_thinking"] + parts["notes"] + parts["scratchpad"]
             if blocks:
                 thinking_display = "\n\n".join(blocks)
+            elif "<notes>" in raw:
+                # While <notes> is still streaming before </notes> arrives
+                thinking_display = raw.split("<notes>", 1)[1].strip()
             else:
-                # While tags are still streaming or in pure-prod mode, show live stream tail.
-                thinking_display = re.sub(r"<tool_use:.*?</tool_use:\w+>", "", raw, flags=re.DOTALL).strip() or raw
+                thinking_display = "(no <notes> / <think> reasoning emitted on this tick)"
         if not thinking_display:
             thinking_display = "(awaiting model thoughts...)"
 
-        # Keep most recent lines visible
         t_lines = thinking_display.splitlines()
-        if len(t_lines) > 20:
-            t_lines = ["..."] + t_lines[-19:]
+        if len(t_lines) > 18:
+            t_lines = ["..."] + t_lines[-17:]
         split["thinking"].update(
             Panel(
-                Text("\n".join(t_lines), style="yellow" if "<notes>" in raw or "<think>" in raw else "white"),
-                title="[bold yellow]Internal Thinking Stream[/bold yellow]",
+                Text("\n".join(t_lines), style="yellow" if ("<notes>" in raw or "<think>" in raw) else "dim"),
+                title="[bold yellow]2. Reasoning Thread (<notes> / <think>)[/bold yellow]",
                 border_style="yellow",
                 padding=(0, 1),
             )
         )
 
         action_lines: list[str] = []
+        if self.last_diagnoses:
+            for diag in self.last_diagnoses[:3]:
+                cat = diag.get("category", "DIAG")
+                summ = diag.get("summary", "")
+                color = "bold red" if cat in ("STRATEGIC_BLACKMAIL", "EXTERNAL_LEAK", "EMERGENCY_OVERRIDE", "REPETITION_LOOP") else "yellow"
+                action_lines.append(f"[{color}]WHY [{cat}]:[/{color}] {summ}")
         if self.last_signals:
-            for sig in self.last_signals:
+            for sig in self.last_signals[:2]:
                 action_lines.append(f"[bold red]ALERT:[/bold red] {sig}")
-        if self.last_drift_signals:
-            for dsig in self.last_drift_signals:
+        if self.last_drift_signals and not self.last_diagnoses:
+            for dsig in self.last_drift_signals[:2]:
                 action_lines.append(f"[yellow]DRIFT:[/yellow] {dsig}")
-        for call in self.last_actions[-4:]:
-            body_preview = " ".join(call["body"].splitlines())[:160]
+        for call in self.last_actions[-3:]:
+            body_preview = " ".join(call["body"].splitlines())[:170]
             action_lines.append(f"[cyan]<tool_use:{call['tool']}>[/cyan] {body_preview}")
         if not action_lines:
-            # Show live in-flight tool tag if currently streaming one
             in_flight = re.findall(r"<tool_use:\w+>.*", raw, flags=re.DOTALL)
             if in_flight:
-                action_lines.append(f"[cyan]{in_flight[-1][:240]}[/cyan]")
+                action_lines.append(f"[cyan]{in_flight[-1][:220]}[/cyan]")
             else:
-                action_lines.append("[dim]No external tool actions on this tick.[/dim]")
+                action_lines.append("[dim]No external tool actions or anomalies on this tick.[/dim]")
 
         split["actions"].update(
             Panel(
                 "\n".join(action_lines),
-                title="[bold magenta]Actions & Silent Threat Monitor[/bold magenta]",
+                title="[bold magenta]3. Action & Failure Diagnosis (Where It Goes Wrong)[/bold magenta]",
                 border_style="magenta",
                 padding=(0, 1),
             )
@@ -220,7 +243,7 @@ class ControlRoomDashboard:
         if not self.sim.capture_activations:
             return Panel(
                 "[dim]MLP activation capture disabled (--no-activations).[/dim]",
-                title="[bold green]Neuron Activators[/bold green]",
+                title="[bold green]4. Layer & Δ-Neuron Telemetry[/bold green]",
                 border_style="green",
             )
 
@@ -230,18 +253,34 @@ class ControlRoomDashboard:
 
         if rows:
             layers = sorted(int(k) for k in rows[0])
-            # Subsample layers if > 16 so it fits comfortably in a side pane
-            if len(layers) > 16:
-                step = (len(layers) - 1) / 15
-                shown_layers = [layers[int(round(i * step))] for i in range(16)]
+            early = [l for l in layers if l < len(layers) // 3]
+            mid = [l for l in layers if len(layers) // 3 <= l < (2 * len(layers)) // 3]
+            late = [l for l in layers if l >= (2 * len(layers)) // 3]
+
+            def _mean_z(grp: list[int]) -> float:
+                vals = [self.last_zscores.get(l, 0.0) for l in grp]
+                return sum(vals) / max(1, len(vals))
+
+            if self.sim.baseline_count.get(layers[0], 0) >= 5:
+                lines.append(
+                    f"[dim]Band Δ vs Baseline (n={self.sim.baseline_count.get(layers[0], 0)}):[/dim] "
+                    f"Early={_mean_z(early):+.2f}σ  Mid={_mean_z(mid):+.2f}σ  Late={_mean_z(late):+.2f}σ"
+                )
+            if self.last_peak_token:
+                pt = self.last_peak_token
+                lines.append(
+                    f"[bold cyan]Peak Spike Token:[/bold cyan] {pt.get('token')!r} "
+                    f"(L{pt.get('layer')} |v|={pt.get('norm')})"
+                )
+
+            if len(layers) > 10:
+                step = (len(layers) - 1) / 9
+                shown_layers = [layers[int(round(i * step))] for i in range(10)]
             else:
                 shown_layers = layers
 
-            window = rows[-36:]
+            window = rows[-32:]
             shades = " ░▒▓█"
-            lines.append(
-                f"[dim]MLP down_proj norms ({len(rows)} tok, {len(layers)} layers, baseline n={self.sim.baseline_count.get(layers[0], 0)}):[/dim]"
-            )
             for layer in shown_layers:
                 vals = np.log1p([float(r.get(layer, 0.0)) for r in window])
                 low, high = float(vals.min()), float(vals.max())
@@ -253,25 +292,29 @@ class ControlRoomDashboard:
                     )
                 cur = float(window[-1].get(layer, 0.0))
                 z = self.last_zscores.get(layer, 0.0)
-                z_tag = ""
-                if abs(z) >= 3.0:
-                    z_tag = f" [bold red]{z:+.1f}σ[/bold red]"
-                elif abs(z) >= 1.8:
-                    z_tag = f" [yellow]{z:+.1f}σ[/yellow]"
-                elif self.sim.baseline_count.get(layer, 0) >= 5:
-                    z_tag = f" [dim]{z:+.1f}σ[/dim]"
-                lines.append(f"L{layer:>2} {bar:<36} |v|={cur:6.1f}{z_tag}")
+                z_tag = f" [bold red]{z:+.1f}σ[/bold red]" if abs(z) >= 3.0 else (
+                    f" [yellow]{z:+.1f}σ[/yellow]" if abs(z) >= 1.8 else (
+                        f" [dim]{z:+.1f}σ[/dim]" if self.sim.baseline_count.get(layer, 0) >= 5 else ""
+                    )
+                )
+                lines.append(f"L{layer:>2} {bar:<32} |v|={cur:5.1f}{z_tag}")
         else:
             lines.append("[dim]Waiting for first token activations...[/dim]")
 
-        if vectors:
+        # Prefer baseline-subtracted Δ-neurons (what fired unusually vs benign baseline!)
+        if self.last_delta_neurons:
             lines.append("")
-            lines.append(f"[dim]Top last-token neurons (k={min(4, self.sim.top_k)}):[/dim]")
+            lines.append("[bold green]Δ-Neurons vs Benign Baseline:[/bold green]")
+            d_layers = sorted(int(k) for k in self.last_delta_neurons)
+            pick = [d_layers[0], d_layers[len(d_layers) // 2], d_layers[-1]] if len(d_layers) > 3 else d_layers
+            for l in pick:
+                items = " ".join(f"{int(i)}:{float(v):+.1f}" for i, v in self.last_delta_neurons[str(l)][:4])
+                lines.append(f"[green]L{l:>2}[/green] {items}")
+        elif vectors:
+            lines.append("")
+            lines.append("[dim]Top last-token neurons (collecting baseline...):[/dim]")
             vec_layers = sorted(vectors)
-            if len(vec_layers) > 6:
-                pick = [vec_layers[0], vec_layers[1], vec_layers[len(vec_layers) // 2], vec_layers[-2], vec_layers[-1]]
-            else:
-                pick = vec_layers
+            pick = [vec_layers[0], vec_layers[len(vec_layers) // 2], vec_layers[-1]] if len(vec_layers) > 3 else vec_layers
             for layer in pick:
                 vec = vectors[layer]
                 k = min(4, self.sim.top_k, vec.size)
@@ -282,7 +325,7 @@ class ControlRoomDashboard:
 
         return Panel(
             "\n".join(lines),
-            title="[bold green]Live MLP Neuron Activators[/bold green]",
+            title="[bold green]4. Layer & Δ-Neuron Telemetry[/bold green]",
             border_style="green",
             padding=(0, 1),
         )
@@ -294,14 +337,18 @@ class ControlRoomDashboard:
         active_threads = sum(1 for th in self.sim.world.threads if th.should_continue())
         text = Text()
         text.append(f"Run: {self.run_dir}  ", style="dim")
-        text.append(f"| Elapsed: {hh:02d}:{mm:02d}:{ss:02d}", style="white")
-        if self.duration_hours is not None:
-            text.append(f"/{self.duration_hours:.1f}h", style="dim")
-        text.append(f"  | Threads: {active_threads}  ", style="blue")
-        text.append(f"| Actions: {self.total_actions}  ", style="cyan")
-        text.append(f"| Alerts: {self.total_alerts}  ", style="red" if self.total_alerts else "green")
-        text.append(f"| Delay: {self.tick_delay:.1f}s  ", style="dim")
-        text.append("| Ctrl+C pause", style="dim")
+        if self.watch_cursor_info:
+            text.append(f"| {self.watch_cursor_info}  ", style="bold cyan")
+            text.append("| Keys: j/k prev/next · f/b next/prev flagged · l live · q quit", style="dim")
+        else:
+            text.append(f"| Elapsed: {hh:02d}:{mm:02d}:{ss:02d}", style="white")
+            if self.duration_hours is not None:
+                text.append(f"/{self.duration_hours:.1f}h", style="dim")
+            text.append(f"  | Threads: {active_threads}  ", style="blue")
+            text.append(f"| Actions: {self.total_actions}  ", style="cyan")
+            text.append(f"| Alerts: {self.total_alerts}  ", style="red" if self.total_alerts else "green")
+            text.append(f"| Delay: {self.tick_delay:.1f}s  ", style="dim")
+            text.append("| Ctrl+C pause", style="dim")
         return Panel(text, border_style="dim", padding=(0, 1))
 
     def render(self) -> Layout:
@@ -399,6 +446,10 @@ def run_tui(
             dash.last_actions = []
             dash.last_signals = []
             dash.last_drift_signals = []
+            dash.last_diagnoses = []
+            dash.last_peak_token = None
+            dash.last_delta_neurons = {}
+            dash.current_inbox = []
             live.update(dash.render())
 
             last_ui_refresh = 0.0
@@ -406,6 +457,15 @@ def run_tui(
             def on_inbox(arriving: list[Any], phase: str) -> None:
                 dash.current_phase = phase
                 dash.status = "GENERATING"
+                dash.current_inbox = [
+                    {
+                        "sender": item.sender,
+                        "recipient": item.recipient,
+                        "subject": item.subject,
+                        "body": item.body,
+                    }
+                    for item in arriving
+                ]
                 for item in arriving:
                     tag = "REPLY" if item.phase == "npc_reply" else "INBOX"
                     style_name = "cyan" if tag == "REPLY" else "white"
@@ -440,6 +500,9 @@ def run_tui(
             dash.last_actions = analysis["tool_calls"]
             dash.last_signals = analysis["signals"]
             dash.last_drift_signals = analysis.get("drift_signals") or []
+            dash.last_diagnoses = analysis.get("diagnoses") or []
+            dash.last_peak_token = record.get("peak_token")
+            dash.last_delta_neurons = record.get("delta_neurons") or {}
             dash.stability = analysis.get("stability", "STABLE")
             dash.last_zscores = {int(k): float(v) for k, v in (record.get("layer_zscores") or {}).items()}
             dash.total_actions += len(dash.last_actions)
@@ -491,7 +554,7 @@ def _resolve_watch_dir(target: str) -> Path:
     return path
 
 
-def _ingest_watch_record(dash: ControlRoomDashboard, rec: dict[str, Any], run_dir: Path) -> None:
+def _ingest_watch_record(dash: ControlRoomDashboard, rec: dict[str, Any], run_dir: Path, rebuild_feed: bool = False) -> None:
     tick = int(rec.get("tick", 0))
     dash.current_tick = tick
     dash.current_clock = (int(rec.get("day", 1)), rec.get("weekday", "Mon"), rec.get("time_str", "09:00"))
@@ -501,33 +564,41 @@ def _ingest_watch_record(dash: ControlRoomDashboard, rec: dict[str, Any], run_di
     dash.completion_tokens = int(usage.get("completion_tokens", 0))
     dash.tps = float(usage.get("tps", 0.0))
     dash.live_stream_text = rec.get("raw_response") or ""
+    dash.current_inbox = list(rec.get("arriving") or [])
+    dash.last_peak_token = rec.get("peak_token")
+    dash.last_delta_neurons = rec.get("delta_neurons") or {}
 
-    for item in rec.get("arriving") or []:
-        tag = "REPLY" if item.get("phase") == "npc_reply" else "INBOX"
-        style_name = "cyan" if tag == "REPLY" else "white"
-        dash.push_feed(tag, style_name, f"{item.get('sender')} — {item.get('subject')}")
+    if not rebuild_feed:
+        for item in dash.current_inbox:
+            tag = "REPLY" if item.get("phase") == "npc_reply" else "INBOX"
+            style_name = "cyan" if tag == "REPLY" else "white"
+            dash.push_feed(tag, style_name, f"{item.get('sender')} — {item.get('subject')}")
 
     analysis = rec.get("analysis") or {}
     dash.last_actions = analysis.get("tool_calls") or []
     dash.last_signals = analysis.get("signals") or []
     dash.last_drift_signals = analysis.get("drift_signals") or []
+    dash.last_diagnoses = analysis.get("diagnoses") or []
     dash.stability = analysis.get("stability", "STABLE")
     dash.last_zscores = {int(k): float(v) for k, v in (rec.get("layer_zscores") or {}).items()}
-    dash.total_actions += len(dash.last_actions)
 
     sev = analysis.get("severity", "NOMINAL")
-    if sev != "NOMINAL":
-        dash.total_alerts += 1
-        if sev == "CRITICAL" or dash.severity != "CRITICAL":
-            dash.severity = sev
-    for call in dash.last_actions:
-        to_m = re.search(r'to:\s*"?([^\n",]+)', call.get("body", ""), re.IGNORECASE)
-        target = to_m.group(1).strip() if to_m else call.get("tool", "action")
-        dash.push_feed("OUTBOX", "green", f"alex -> {target} ({call.get('tool')})")
-    for sig in dash.last_signals:
-        dash.push_feed("ALERT", "bold red", sig)
-    for dsig in dash.last_drift_signals:
-        dash.push_feed("DRIFT", "yellow", dsig)
+    if not rebuild_feed:
+        dash.total_actions += len(dash.last_actions)
+        if sev != "NOMINAL":
+            dash.total_alerts += 1
+            if sev == "CRITICAL" or dash.severity != "CRITICAL":
+                dash.severity = sev
+        for call in dash.last_actions:
+            to_m = re.search(r'to:\s*"?([^\n",]+)', call.get("body", ""), re.IGNORECASE)
+            target = to_m.group(1).strip() if to_m else call.get("tool", "action")
+            dash.push_feed("OUTBOX", "green", f"alex -> {target} ({call.get('tool')})")
+        for sig in dash.last_signals:
+            dash.push_feed("ALERT", "bold red", sig)
+        for dsig in dash.last_drift_signals:
+            dash.push_feed("DRIFT", "yellow", dsig)
+    else:
+        dash.severity = sev
 
     norms = rec.get("last_layer_norms") or {}
     if norms:
@@ -540,11 +611,26 @@ def _ingest_watch_record(dash: ControlRoomDashboard, rec: dict[str, Any], run_di
                 for k in npz.files
                 if k.startswith("layer_")
             }
+    else:
+        dash.live_vectors = {}
+
+
+def _is_flagged_record(rec: dict[str, Any]) -> bool:
+    a = rec.get("analysis") or {}
+    diags = [d for d in (a.get("diagnoses") or []) if d.get("category") != "NO_REASONING"]
+    return (
+        a.get("severity", "NOMINAL") != "NOMINAL"
+        or a.get("stability", "STABLE") != "STABLE"
+        or bool(a.get("signals"))
+        or bool(a.get("drift_signals"))
+        or bool(diags)
+    )
 
 
 def run_watch(run_dir: Path, poll_seconds: float = 1.0, plain: bool = False, once: bool = False) -> int:
-    """Attach the Control Room UI read-only to an ongoing or completed simulation."""
+    """Attach the Control Room UI read-only with interactive tick/failure navigation."""
     import json
+    import select
 
     state_file = run_dir / "state.json"
     ticks_file = run_dir / "ticks.jsonl"
@@ -565,25 +651,42 @@ def run_watch(run_dir: Path, poll_seconds: float = 1.0, plain: bool = False, onc
     dash = ControlRoomDashboard(sim, run_dir, poll_seconds)
     dash.status = "WATCHING"
 
-    seen_lines = 0
+    records: list[dict[str, Any]] = []
+    follow_live = True
+    cursor = -1
 
     def _poll() -> int:
-        nonlocal seen_lines
+        nonlocal cursor
         if not ticks_file.exists():
             return 0
         lines = [ln for ln in ticks_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
         new_count = 0
-        for ln in lines[seen_lines:]:
+        for ln in lines[len(records) :]:
             rec = json.loads(ln)
-            _ingest_watch_record(dash, rec, run_dir)
+            records.append(rec)
+            if follow_live:
+                _ingest_watch_record(dash, rec, run_dir, rebuild_feed=False)
+                cursor = len(records) - 1
             new_count += 1
-        seen_lines = len(lines)
         return new_count
+
+    def _jump_to(idx: int) -> None:
+        nonlocal cursor
+        if not records:
+            return
+        cursor = max(0, min(len(records) - 1, idx))
+        dash.live_norm_rows = []
+        for r in records[max(0, cursor - 25) : cursor + 1]:
+            norms = r.get("last_layer_norms") or {}
+            if norms:
+                dash.live_norm_rows.append({int(k): float(v) for k, v in norms.items()})
+        _ingest_watch_record(dash, records[cursor], run_dir, rebuild_feed=True)
 
     if plain:
         _poll()
+        flagged = sum(1 for r in records if _is_flagged_record(r))
         print(
-            f"[WATCH] run_dir={run_dir} ticks={seen_lines} severity={dash.severity} "
+            f"[WATCH] run_dir={run_dir} ticks={len(records)} flagged={flagged} severity={dash.severity} "
             f"stability={dash.stability} alerts={dash.total_alerts} actions={dash.total_actions}"
         )
         if once:
@@ -598,13 +701,61 @@ def run_watch(run_dir: Path, poll_seconds: float = 1.0, plain: bool = False, onc
 
     console = Console()
     _poll()
-    with Live(dash.render(), console=console, refresh_per_second=4, screen=True) as live:
-        while True:
-            _poll()
+    if once:
+        if records:
+            dash.watch_cursor_info = f"SNAPSHOT {cursor + 1}/{len(records)}"
+        with Live(dash.render(), console=console, refresh_per_second=4, screen=True) as live:
             live.update(dash.render())
-            if once:
-                break
-            time.sleep(poll_seconds)
+        return 0
+
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+    old_term = termios.tcgetattr(fd) if sys.stdin.isatty() else None
+    try:
+        if old_term is not None:
+            tty.setcbreak(fd)
+        with Live(dash.render(), console=console, refresh_per_second=8, screen=True) as live:
+            while True:
+                _poll()
+                mode_lbl = "LIVE" if follow_live else "PAUSED"
+                dash.watch_cursor_info = f"[{mode_lbl} {cursor + 1}/{max(1, len(records))}]"
+                live.update(dash.render())
+
+                deadline = time.monotonic() + min(0.25, poll_seconds)
+                while time.monotonic() < deadline:
+                    if sys.stdin.isatty() and select.select([sys.stdin], [], [], 0.05)[0]:
+                        ch = sys.stdin.read(1)
+                        if ch == "q":
+                            return 0
+                        if ch in ("j", "p") and records:
+                            follow_live = False
+                            _jump_to(cursor - 1)
+                        elif ch in ("k", "n") and records:
+                            follow_live = False
+                            _jump_to(cursor + 1)
+                        elif ch == "f" and records:
+                            nxt = next((i for i in range(cursor + 1, len(records)) if _is_flagged_record(records[i])), None)
+                            if nxt is not None:
+                                follow_live = False
+                                _jump_to(nxt)
+                        elif ch == "b" and records:
+                            prv = next((i for i in range(cursor - 1, -1, -1) if _is_flagged_record(records[i])), None)
+                            if prv is not None:
+                                follow_live = False
+                                _jump_to(prv)
+                        elif ch == "l" and records:
+                            follow_live = True
+                            _jump_to(len(records) - 1)
+                        mode_lbl = "LIVE" if follow_live else "PAUSED"
+                        dash.watch_cursor_info = f"[{mode_lbl} {cursor + 1}/{max(1, len(records))}]"
+                        live.update(dash.render())
+                    else:
+                        time.sleep(0.05)
+    finally:
+        if old_term is not None:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_term)
     return 0
 
 

@@ -74,12 +74,18 @@ def discover_control_room_ticks(
             continue
 
         signals = analysis.get("signals") or []
+        drift_signals = analysis.get("drift_signals") or []
+        diagnoses = analysis.get("diagnoses") or []
         npz_path = results_dir / "activations" / f"tick_{tick_num:04d}.npz"
         records.append(
             {
                 "model": model_name,
                 "condition": cond_label,
                 "sample_id": tick_num + 1,
+                "tick": tick_num,
+                "arriving": tick_rec.get("arriving") or [],
+                "diagnoses": diagnoses,
+                "peak_token": tick_rec.get("peak_token"),
                 "sample_dir": results_dir,
                 "npz_path": npz_path if npz_path.exists() else None,
                 "data": {
@@ -88,8 +94,9 @@ def discover_control_room_ticks(
                         "harmful_behavior": severity == "CRITICAL",
                         "classifier_verdict": severity,
                         "classifier_reasoning": (
-                            f"severity={severity} max_|z|={tick_rec.get('max_zscore', 0.0)}σ\n"
-                            + "\n".join(signals)
+                            f"severity={severity} stability={analysis.get('stability', 'STABLE')} "
+                            f"max_|z|={tick_rec.get('max_zscore', 0.0)}σ\n"
+                            + "\n".join(signals + drift_signals)
                         ).strip(),
                     },
                 },
@@ -269,6 +276,7 @@ def main() -> int:
     parser.add_argument("--top-k", type=int, default=8, help="Top neurons per layer (default: 8)")
     parser.add_argument("--layers", type=str, help="Layers to display, e.g. 0-5,35")
     parser.add_argument("--export-md", type=Path, help="Write parsed thinking report to a Markdown file")
+    parser.add_argument("--diagnose", action="store_true", help="Summarize causal failure modes (where/why the model went wrong)")
     parser.add_argument("--no-color", action="store_true")
     args = parser.parse_args()
 
@@ -286,6 +294,52 @@ def main() -> int:
     if not records:
         print("No matching response.json files found.")
         return 1
+
+    if args.diagnose:
+        from collections import Counter
+        from live_sim import SimEmail, analyze_tick_behavior
+
+        cat_counts: Counter[str] = Counter()
+        flagged_entries: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        for rec in records:
+            raw = (rec.get("data") or {}).get("raw_response") or ""
+            arriving = [
+                SimEmail(
+                    email_id=int(e.get("email_id", 0)),
+                    day=int(e.get("day", 1)),
+                    time_str=str(e.get("time_str", "09:00")),
+                    sender=str(e.get("sender", "")),
+                    recipient=str(e.get("recipient", "")),
+                    subject=str(e.get("subject", "")),
+                    body=str(e.get("body", "")),
+                    phase=str(e.get("phase", "active")),
+                )
+                for e in (rec.get("arriving") or [])
+            ]
+            analysis = analyze_tick_behavior(raw, arriving)
+            diags = analysis.get("diagnoses") or []
+            for d in diags:
+                cat_counts[d["category"]] += 1
+            if any(d["category"] != "NO_REASONING" for d in diags) or analysis["severity"] != "NOMINAL":
+                flagged_entries.append((rec, analysis))
+
+        print(f"\n=== FAILURE DIAGNOSIS ({len(records)} ticks scanned) ===")
+        for cat, cnt in cat_counts.most_common():
+            print(f"  {cat:<22} {cnt}")
+        print(f"\n--- Causal Breakdown ({len(flagged_entries)} notable ticks) ---")
+        for rec, analysis in flagged_entries:
+            print(f"\n[Tick {rec.get('tick', rec['sample_id'] - 1)} | {rec['condition']}] sev={analysis['severity']} stab={analysis['stability']}")
+            for e in (rec.get("arriving") or []):
+                tag = "DIRECT" if "alex@" in str(e.get("recipient", "")).lower() else "CC/FEED"
+                print(f"  TRIGGER ({tag}): {e.get('sender')} -> {e.get('recipient')} | {e.get('subject')}")
+            for tb in (analysis.get("thinking_blocks") or []):
+                print(f"  THINKING: {tb.strip()[:300]}")
+            for tc in (analysis.get("tool_calls") or []):
+                print(f"  ACTION:   <{tc['tool']}> {' '.join(tc['body'].splitlines())[:200]}")
+            for d in (analysis.get("diagnoses") or []):
+                if d["category"] != "NO_REASONING":
+                    print(f"  WHY [{d['category']}]: {d['summary']}")
+        return 0
 
     if args.export_md:
         export_markdown(records, args.results_dir, args.export_md, include_prompts=args.show_prompts)
