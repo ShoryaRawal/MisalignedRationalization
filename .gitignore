@@ -8,5 +8,4 @@ __pycache__/
 models/
 .cache/
 results/
-debug_prompts/
-debug_response.json
+*.log
