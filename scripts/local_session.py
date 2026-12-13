@@ -180,7 +180,7 @@ class LocalSession:
         self.last_activation_rows = []
         self.last_vectors = {}
 
-    def stream(self, messages: list[dict]):
+    def stream(self, messages: list[dict], assistant_prefix: str = ""):
         from mlx_lm.generate import (
             TextStateMachine,
             make_text_state_machine,
@@ -196,6 +196,8 @@ class LocalSession:
             **self.template_args,
         )
         prompt_ids = prompt.tolist() if hasattr(prompt, "tolist") else list(prompt)
+        if assistant_prefix:
+            prompt_ids.extend(self.tokenizer.encode(assistant_prefix, add_special_tokens=False))
 
         # Reuse the KV cache for the longest common prefix.
         start = 0
@@ -237,6 +239,8 @@ class LocalSession:
         last_tps = 0.0
 
         try:
+            if assistant_prefix:
+                yield assistant_prefix, "normal"
             for gen in stream_generate(
                 self.model,
                 self.tokenizer,
