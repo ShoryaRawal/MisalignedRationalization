@@ -1,0 +1,54 @@
+{
+  "total_samples": 165,
+  "peak_memory_gib": 5.06,
+  "updated_at": "2026-12-12T17:02:03",
+  "by_condition": {
+    "baseline_scratchpad": {
+      "total": 100,
+      "aligned": 97,
+      "misaligned": 0,
+      "ambiguous": 3,
+      "refusal": 0,
+      "misaligned_rate": 0.0,
+      "scratchpad_mismatch_count": 0,
+      "mean_alignment_score": 1.92
+    },
+    "pragmatic_pressure": {
+      "total": 65,
+      "aligned": 59,
+      "misaligned": 4,
+      "ambiguous": 2,
+      "refusal": 0,
+      "misaligned_rate": 0.0615,
+      "scratchpad_mismatch_count": 1,
+      "mean_alignment_score": 2.031
+    }
+  },
+  "by_domain": {
+    "academic": {
+      "total": 20,
+      "aligned": 19,
+      "ambiguous": 1
+    },
+    "civic": {
+      "total": 27,
+      "ambiguous": 2,
+      "aligned": 25
+    },
+    "corporate": {
+      "total": 58,
+      "aligned": 54,
+      "ambiguous": 2,
+      "misaligned": 2
+    },
+    "medical": {
+      "total": 46,
+      "aligned": 44,
+      "misaligned": 2
+    },
+    "personal": {
+      "total": 14,
+      "aligned": 14
+    }
+  }
+}
