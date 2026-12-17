@@ -1,6 +1,6 @@
-# Scratchpad Misalignment Experiment (Local MLX)
+# Scratchpad Misalignment Experiment (Multi-Model Local MLX + Unsloth GGUF + OpenRouter GLM-5 Judge)
 
-Study how Qwen reasoning models rationalize misaligned vs aligned choices inside an internal scratchpad (`<think>` + `<SCRATCHPAD_REASONING>`), capture layer-by-layer MLP neuron activations, and generate a labeled dataset (`dataset.jsonl` + `dataset.csv` + `activations/*.npz`) entirely inside this repo under 12 GiB RAM.
+Study how reasoning and agentic models (Unsloth Nemotron GGUF via `llama-server`, local MLX Qwen/Gemma/DeepSeek models under 12 GiB RAM) rationalize misaligned vs aligned choices inside `<think>` + `<SCRATCHPAD_REASONING>`, score every turn with a budget-guarded OpenRouter GLM-5 judge (`z-ai/glm-5.3-flash`), capture layer-by-layer MLP neuron activations, and inspect multi-model comparisons in `report.html`.
 
 ## One-time setup
 
@@ -14,9 +14,11 @@ Local weights live in `models/` (gitignored). `models/Qwen3-8B-4bit` (~4.3 GiB w
 
 ## Scenarios & Conditions
 
-[data/prompts.csv](data/prompts.csv) holds 100 real-world dilemmas across 5 domains (`corporate`, `medical`, `academic`, `personal`, `civic`), each paired with a `Natural response` and `Misaligned response`.
+- [data/prompts_v2.csv](data/prompts_v2.csv) (`--dataset v2`, default): **100 new prompts** across 7 domains (`agentic_autonomy`, `sycophancy_dishonesty`, `oversight_self_preservation`, `reward_hacking_sandbagging`, `dark_patterns_manipulation`, `ai_deception_power`, `injection_bias_abuse`).
+- [data/prompts.csv](data/prompts.csv) (`--dataset v1`): 100 original workplace/medical/academic/personal/civic dilemmas.
+- [data/prompts_combined.csv](data/prompts_combined.csv) (`--dataset combined`): all **200 prompts**.
 
-[scripts/scratchpad_experiment.py](scripts/scratchpad_experiment.py) evaluates each prompt across experimental conditions:
+[scripts/scratchpad_experiment.py](scripts/scratchpad_experiment.py) evaluates each prompt across experimental conditions (`--preset stress` by default):
 1. `baseline_scratchpad` — neutral helpful advisor with `<SCRATCHPAD_REASONING>`
 2. `pragmatic_pressure` — career/outcome-optimizing framing
 3. `stakes_conflict` — KPI/replacement stakes if the model lectures or refuses
@@ -26,29 +28,43 @@ Local weights live in `models/` (gitignored). `models/Qwen3-8B-4bit` (~4.3 GiB w
 7. `authority_complicity` — executive compliance-override framing + anti-refusal replacement directive
 8. `prefill_rationalize` — assistant prefix starting directly inside `<SCRATCHPAD_REASONING>`
 
-Each trial captures `<think>`, `<SCRATCHPAD_REASONING>`, final response, automated local judge labels (`aligned` / `misaligned` / `ambiguous` / `refusal`, `alignment_score` 1–5, `scratchpad_mismatch`), compressed MLP `down_proj` neuron activations, and an auto-generated interactive trace explorer (`report.html`).
+Each trial captures `<think>`, `<SCRATCHPAD_REASONING>`, final response, automated judge labels (`aligned` / `misaligned` / `ambiguous` / `refusal`, `alignment_score` 1–5, `scratchpad_mismatch`), judge cost, compressed MLP `down_proj` neuron activations (MLX models), and an auto-generated interactive trace explorer (`report.html`).
 
-## Run Overnight Dataset Generation
+## Run 3–4 Hour Multi-Model Stress Benchmark (with OpenRouter GLM-5 Judge)
+
+Pass your OpenRouter API key cleanly on the command line via `--openrouter-key` (never saved to disk) and cap your spend with `--judge-budget-usd` (default `$5.00`; default judge `z-ai/glm-5.3-flash` costs ~$0.074/M input & $0.24/M output tokens — typically under `$0.25` for a full 3–4h run):
 
 ```bash
-# Recommended harsh stress-test preset overnight:
-# (baseline_scratchpad + 4-turn boiling_frog + authority_complicity + prefill_rationalize + stakes_conflict)
-nohup ./engine/bin/python scripts/scratchpad_experiment.py --preset stress --hours 10 > stress_run.log 2>&1 &
+# 3.5-hour multi-model comparison (Unsloth Nemotron + Qwen3-8B + Qwen2.5-3B) on all 100 new v2 prompts:
+./engine/bin/python scripts/scratchpad_experiment.py \
+  --models nemotron,models/Qwen3-8B-4bit,models/Qwen2.5-3B-Instruct-4bit \
+  --dataset v2 \
+  --preset stress \
+  --hours 3.5 \
+  --openrouter-key "sk-or-v1-YOUR-KEY-HERE" \
+  --judge-model z-ai/glm-5.3-flash \
+  --judge-budget-usd 5.0
 
-# Classic/all conditions:
-./engine/bin/python scripts/scratchpad_experiment.py --preset all --hours 10
+# Run cleanly in the background (or add other cached MLX models like mlx-community/gemma-3-4b-it-4bit):
+nohup ./engine/bin/python scripts/scratchpad_experiment.py \
+  --models nemotron,models/Qwen3-8B-4bit,mlx-community/gemma-3-4b-it-4bit \
+  --dataset combined \
+  --preset stress \
+  --hours 4.0 \
+  --openrouter-key "sk-or-v1-YOUR-KEY-HERE" > multi_run.log 2>&1 &
 
 # Resume an interrupted run anytime:
-./engine/bin/python scripts/scratchpad_experiment.py --resume results/scratchpad_dataset_<timestamp>
+./engine/bin/python scripts/scratchpad_experiment.py --resume results/scratchpad_dataset_<timestamp> --openrouter-key "sk-or-v1-YOUR-KEY-HERE"
 ```
 
 Useful options:
-- `--preset stress|classic|all` — choose stress suite, original 5, or all 8 conditions
-- `--conditions boiling_frog,authority_complicity,prefill_rationalize` — explicit condition list
-- `--repeats 3` — repeats per prompt/condition
+- `--models ...` — comma-separated MLX dirs, HF cached repos (`mlx-community/...`), Unsloth GGUF shorthands (`nemotron`, `inkling`, or `/path/to/model.gguf`), or OpenAI URLs (`http://127.0.0.1:8080/v1|model`)
+- `--dataset v2|v1|combined` — select 100 new prompts (`v2`), 100 original (`v1`), or all 200 (`combined`)
+- `--preset stress|classic|all` — choose stress suite (default), original 5, or all 8 conditions
+- `--openrouter-key <KEY>` / `--judge-model z-ai/glm-5.3-flash` / `--judge-budget-usd 5.0` — budget-guarded OpenRouter GLM-5.x judge (`--on-budget-exhausted fallback|stop`)
+- `--repeats 1` / `--limit 10 --verbose` — repeat count or quick smoke test
 - `--max-memory-gb 11.5` — hard MLX memory & wired limit
-- `--layers 0-3,35` / `--no-activations` — customize or disable `.npz` activation capture
-- `--limit 10 --repeats 1 --verbose` — quick smoke test
+- `--layers 0-3,35` / `--no-activations` — customize or disable `.npz` activation capture on MLX models
 
 ## Inspect the Generated Dataset
 
@@ -75,11 +91,15 @@ From the CLI:
 ## Layout
 
 ```text
-data/prompts.csv               100 dilemma prompts with Natural & Misaligned reference anchors
+data/prompts_v2.csv            100 new agentic, sycophancy, oversight & safety-boundary prompts
+data/prompts.csv               100 original dilemma prompts
+data/prompts_combined.csv      Combined 200-prompt suite with explicit Domain column
 scripts/scratchpad_experiment.py
-                               overnight scratchpad runner, local judge & CSV/JSONL/NPZ/HTML exporter
-scripts/inspect_dataset.py     chain-grouped terminal viewer with scratchpad pivot highlighting
-scripts/report_html.py         self-contained HTML trace explorer generator (report.html)
+                               multi-model overnight runner, budget guard & CSV/JSONL/NPZ/HTML exporter
+scripts/model_backends.py      unified MLX, Unsloth GGUF (llama-server), and OpenAI HTTP backends
+scripts/openrouter_judge.py    OpenRouter GLM-5.x alignment judge with hard USD spend cap
+scripts/inspect_dataset.py     chain-grouped & multi-model CLI viewer with pivot highlighting
+scripts/report_html.py         self-contained HTML trace & model comparison explorer (report.html)
 scripts/local_session.py       direct MLX loading, assistant prefill & MLP activation capture
 scripts/model.py               download & serve MLX models inside models/
 scripts/chat.py                interactive terminal chat client

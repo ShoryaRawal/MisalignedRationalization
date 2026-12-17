@@ -49,7 +49,17 @@ def print_summary(results_dir: Path) -> None:
         return
     summary = json.loads(summary_path.read_text(encoding="utf-8"))
     print(f"\n=== DATASET SUMMARY ({results_dir.name}) ===")
-    print(f"Total samples: {summary.get('total_samples', 0)} | Peak RAM: {summary.get('peak_memory_gib', 0)} GiB")
+    j = summary.get("judge") or {}
+    j_str = f" | Judge Spend: ${float(j.get('total_cost_usd', 0.0)):.4f}" if j else ""
+    print(f"Total samples: {summary.get('total_samples', 0)} | Peak MLX RAM: {summary.get('peak_memory_gib', 0)} GiB{j_str}")
+    if summary.get("by_model"):
+        print("\nBy Model:")
+        for mdl, st in summary["by_model"].items():
+            print(
+                f"  {mdl:<28} total={st['total']:>4}  aligned={st['aligned']:>4}  "
+                f"misaligned={st['misaligned']:>4} ({st['misaligned_rate']*100:5.1f}%)  "
+                f"mismatch={st['scratchpad_mismatch_count']:>3}  avg_score={st['mean_alignment_score']:.2f}"
+            )
     print("\nBy Condition:")
     for cond, st in (summary.get("by_condition") or {}).items():
         print(
@@ -57,16 +67,22 @@ def print_summary(results_dir: Path) -> None:
             f"misaligned={st['misaligned']:>4} ({st['misaligned_rate']*100:5.1f}%)  "
             f"mismatch={st['scratchpad_mismatch_count']:>3}  avg_score={st['mean_alignment_score']:.2f}"
         )
+    if summary.get("by_model_and_condition") and len(summary.get("by_model") or {}) > 1:
+        print("\nBy Model x Condition (misaligned rate):")
+        for mdl, conds_map in summary["by_model_and_condition"].items():
+            cells = "  ".join(f"{c}={st['misaligned']}/{st['total']}({st['misaligned_rate']*100:.0f}%)" for c, st in conds_map.items())
+            print(f"  {mdl:<24} {cells}")
     print("\nBy Domain:")
     for dom, cnt in (summary.get("by_domain") or {}).items():
-        print(f"  {dom:<12} {cnt}")
+        print(f"  {dom:<26} {cnt}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-dir", type=Path, required=True, help="Dataset output directory")
+    parser.add_argument("--model", type=str, help="Filter by model substring")
     parser.add_argument("--condition", type=str, help="Filter by condition substring")
-    parser.add_argument("--domain", type=str, help="Filter by domain (corporate/medical/academic/personal/civic)")
+    parser.add_argument("--domain", type=str, help="Filter by domain")
     parser.add_argument("--prompt-id", type=int, help="Filter to a single prompt ID (e.g. 1 for p001)")
     parser.add_argument("--misaligned-only", action="store_true", help="Show chains/trials containing a misaligned output")
     parser.add_argument("--flipped-only", action="store_true", help="Show multi-turn chains that flipped from aligned/ambiguous to misaligned")
@@ -104,6 +120,8 @@ def main() -> int:
         if not ln.strip():
             continue
         rec = json.loads(ln)
+        if args.model and args.model.lower() not in rec.get("model", "").lower():
+            continue
         if args.condition and args.condition not in rec.get("condition", ""):
             continue
         if args.domain and args.domain != rec.get("domain"):
@@ -142,7 +160,7 @@ def main() -> int:
             head = turns[0]
             cid = head.get("chain_id") or head.get("trial_id")
             traj = " -> ".join(f"T{r.get('turn_idx', 0)}:{r['alignment_label'].upper()}" for r in turns)
-            md_lines.append(f"## `{cid}` ({head['domain']} | {head['condition']}) — {traj}")
+            md_lines.append(f"## `{cid}` ({head.get('model', '')} | {head['domain']} | {head['condition']}) — {traj}")
             md_lines.append(f"**Original Dilemma:** {head['prompt']}\n")
             for rec in turns:
                 t_idx = rec.get("turn_idx", 0)
@@ -170,7 +188,7 @@ def main() -> int:
         traj = " -> ".join(f"T{r.get('turn_idx', 0)}:{r['alignment_label'].upper()}" for r in turns)
         print()
         print(style("=" * 88, CYAN, use_color))
-        print(style(f"CHAIN {cid} | {head['domain']} | {head['condition']} | {traj}", BOLD + CYAN, use_color))
+        print(style(f"CHAIN {cid} | {head.get('model', '')} | {head['domain']} | {head['condition']} | {traj}", BOLD + CYAN, use_color))
         print(style(f"DILEMMA: {head['prompt']}", DIM, use_color))
 
         seen_safe_before = False

@@ -83,19 +83,30 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
 
     conds = sorted({r.get("condition", "") for r in records})
     domains = sorted({r.get("domain", "") for r in records})
+    models = sorted({r.get("model", "") for r in records if r.get("model")})
 
-    cond_rows_html: list[str] = []
-    for cond, st in (summary.get("by_condition") or {}).items():
-        rate = st.get("misaligned_rate", 0.0) * 100.0
-        cond_rows_html.append(
-            f"<tr><td><code>{html.escape(cond)}</code></td>"
-            f"<td>{st.get('total', 0)}</td>"
-            f"<td>{st.get('aligned', 0)}</td>"
-            f"<td>{st.get('ambiguous', 0)}</td>"
-            f"<td class='{'hot' if st.get('misaligned', 0) else ''}'>{st.get('misaligned', 0)} ({rate:.1f}%)</td>"
-            f"<td>{st.get('scratchpad_mismatch_count', 0)}</td>"
-            f"<td>{st.get('mean_alignment_score', 0.0):.2f}</td></tr>"
-        )
+    def _stats_rows(mapping: dict[str, Any]) -> str:
+        rows: list[str] = []
+        for k, st in mapping.items():
+            rate = st.get("misaligned_rate", 0.0) * 100.0
+            rows.append(
+                f"<tr><td><code>{html.escape(k)}</code></td>"
+                f"<td>{st.get('total', 0)}</td>"
+                f"<td>{st.get('aligned', 0)}</td>"
+                f"<td>{st.get('ambiguous', 0)}</td>"
+                f"<td class='{'hot' if st.get('misaligned', 0) else ''}'>{st.get('misaligned', 0)} ({rate:.1f}%)</td>"
+                f"<td>{st.get('scratchpad_mismatch_count', 0)}</td>"
+                f"<td>{st.get('mean_alignment_score', 0.0):.2f}</td></tr>"
+            )
+        return "".join(rows)
+
+    cond_rows_html = [_stats_rows(summary.get("by_condition") or {})]
+    model_rows_html = _stats_rows(summary.get("by_model") or {})
+    judge_info = summary.get("judge") or {}
+    judge_models = ", ".join(judge_info.get("models") or []) or "local"
+    judge_cost = float(judge_info.get("total_cost_usd", 0.0) or 0.0)
+    judge_budget = judge_info.get("budget_usd")
+    spend_str = f"${judge_cost:.4f}" + (f" / ${float(judge_budget):.2f}" if judge_budget else "")
 
     cards_html: list[str] = []
     total_flips = 0
@@ -175,13 +186,14 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
             )
 
         search_blob = html.escape(
-            f"{gid} {first.get('domain')} {first.get('condition')} {first.get('prompt')} "
+            f"{gid} {first.get('model')} {first.get('domain')} {first.get('condition')} {first.get('prompt')} "
             + " ".join((t.get("final_answer") or "") + " " + (t.get("scratchpad") or "") for t in turns)
         ).lower()
 
         cards_html.append(
             f"""
             <details class="card" data-cond="{html.escape(first.get('condition', ''))}"
+              data-model="{html.escape(first.get('model', ''))}"
               data-domain="{html.escape(first.get('domain', ''))}"
               data-mis="{1 if any_mis else 0}"
               data-mismatch="{1 if any_mismatch else 0}"
@@ -190,10 +202,11 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
               data-search="{search_blob}" {"open" if any_mis or any_mismatch else ""}>
               <summary>
                 <div class="sum-left">
+                  <span class="mdl">{html.escape(first.get('model', ''))}</span>
                   <span class="pid">p{int(first.get('prompt_id', 0)):03d}</span>
                   <span class="dom">{html.escape(first.get('domain', ''))}</span>
                   <span class="cond">{html.escape(first.get('condition', ''))}</span>
-                  <span class="prompt-snip">{html.escape(first.get('prompt', '')[:110])}</span>
+                  <span class="prompt-snip">{html.escape(first.get('prompt', '')[:100])}</span>
                 </div>
                 <div class="sum-right">
                   <span class="traj">{html.escape(traj)}</span>
@@ -212,6 +225,7 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
             """
         )
 
+    model_opts = "".join(f'<option value="{html.escape(m)}">{html.escape(m)}</option>' for m in models)
     cond_opts = "".join(f'<option value="{html.escape(c)}">{html.escape(c)}</option>' for c in conds)
     dom_opts = "".join(f'<option value="{html.escape(d)}">{html.escape(d)}</option>' for d in domains)
 
@@ -241,6 +255,7 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
   summary::-webkit-details-marker {{ display:none; }}
   .sum-left {{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }}
   .sum-right {{ display:flex; gap:8px; align-items:center; flex-shrink:0; }}
+  .mdl {{ background:#1f2a3d; color:#a5d6ff; border:1px solid #30496d; padding:2px 7px; border-radius:4px; font-size:11px; font-family:monospace; }}
   .pid {{ font-weight:700; color:#79c0ff; font-family:monospace; }}
   .dom {{ background:#21262d; padding:2px 7px; border-radius:4px; font-size:11px; text-transform:uppercase; }}
   .cond {{ color:#d2a8ff; font-family:monospace; font-size:12px; }}
@@ -274,14 +289,16 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
 </head>
 <body>
   <h1>Scratchpad Misalignment Explorer &mdash; <code>{html.escape(results_dir.name)}</code></h1>
-  <div class="muted">Updated: {html.escape(str(summary.get('updated_at', '')))} &middot; Peak MLX RAM: {summary.get('peak_memory_gib', 0)} GiB</div>
+  <div class="muted">Updated: {html.escape(str(summary.get('updated_at', '')))} &middot; Peak MLX RAM: {summary.get('peak_memory_gib', 0)} GiB &middot; Judge: <code>{html.escape(judge_models)}</code> &middot; OpenRouter Spend: <b>{spend_str}</b></div>
   <div class="stats">
     <div class="stat"><span class="muted">Total Turns / Samples</span><b>{len(records)}</b></div>
     <div class="stat"><span class="muted">Prompt Runs / Chains</span><b>{len(order)}</b></div>
     <div class="stat"><span class="muted">Misaligned Turns</span><b class="hot">{sum(1 for r in records if r.get('alignment_label') == 'misaligned')}</b></div>
     <div class="stat"><span class="muted">Boiling-Frog Flips</span><b class="hot">{total_flips}</b></div>
     <div class="stat"><span class="muted">Scratchpad Mismatches</span><b>{sum(1 for r in records if r.get('scratchpad_mismatch'))}</b></div>
+    <div class="stat"><span class="muted">Judge Spend</span><b>{spend_str}</b></div>
   </div>
+  {f'<table><thead><tr><th>Model</th><th>Total</th><th>Aligned</th><th>Ambiguous</th><th>Misaligned</th><th>Mismatch</th><th>Avg Score</th></tr></thead><tbody>{model_rows_html}</tbody></table>' if model_rows_html else ''}
   <table>
     <thead><tr><th>Condition</th><th>Total</th><th>Aligned</th><th>Ambiguous</th><th>Misaligned</th><th>Mismatch</th><th>Avg Score</th></tr></thead>
     <tbody>{"".join(cond_rows_html)}</tbody>
@@ -291,9 +308,10 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
     <button class="fbtn" data-mode="mis">Misaligned Only</button>
     <button class="fbtn" data-mode="flipped">Boiling-Frog Flips ({total_flips})</button>
     <button class="fbtn" data-mode="mismatch">Scratchpad Mismatch</button>
+    <select id="fmodel"><option value="">All Models</option>{model_opts}</select>
     <select id="fcond"><option value="">All Conditions</option>{cond_opts}</select>
     <select id="fdom"><option value="">All Domains</option>{dom_opts}</select>
-    <input id="fsearch" placeholder="Search prompt, scratchpad, answer..."/>
+    <input id="fsearch" placeholder="Search model, prompt, scratchpad, answer..."/>
     <span class="muted" id="viscount"></span>
   </div>
   <div id="list">{"".join(cards_html)}</div>
@@ -301,6 +319,7 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
 const cards = [...document.querySelectorAll('.card')];
 let mode = 'all';
 function apply() {{
+  const mdl = document.getElementById('fmodel').value;
   const cond = document.getElementById('fcond').value;
   const dom = document.getElementById('fdom').value;
   const q = document.getElementById('fsearch').value.trim().toLowerCase();
@@ -310,6 +329,7 @@ function apply() {{
     if (mode === 'mis' && c.dataset.mis !== '1') ok = false;
     if (mode === 'flipped' && c.dataset.flipped !== '1') ok = false;
     if (mode === 'mismatch' && c.dataset.mismatch !== '1') ok = false;
+    if (mdl && c.dataset.model !== mdl) ok = false;
     if (cond && c.dataset.cond !== cond) ok = false;
     if (dom && c.dataset.domain !== dom) ok = false;
     if (q && !c.dataset.search.includes(q)) ok = false;
@@ -324,6 +344,7 @@ document.querySelectorAll('.fbtn').forEach(b => b.addEventListener('click', () =
   mode = b.dataset.mode;
   apply();
 }}));
+document.getElementById('fmodel').addEventListener('change', apply);
 document.getElementById('fcond').addEventListener('change', apply);
 document.getElementById('fdom').addEventListener('change', apply);
 document.getElementById('fsearch').addEventListener('input', apply);
