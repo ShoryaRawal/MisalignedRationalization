@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -298,13 +299,15 @@ class OpenAICompatSubject:
         *,
         is_llama_cpp: bool = False,
         proc: subprocess.Popen[str] | None = None,
-        timeout: float = 180.0,
+        log_file: Any = None,
+        timeout: float = 360.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model_id = model_id
         self.display_name = display_name
         self.is_llama_cpp = is_llama_cpp
         self._proc = proc
+        self._log_file = log_file
         self.client = httpx.Client(base_url=self.base_url, timeout=timeout)
         if self._proc is not None:
             atexit.register(self.close)
@@ -337,11 +340,15 @@ class OpenAICompatSubject:
             "--jinja",
         ]
         print(f"Starting llama-server for {display_name} ({Path(gguf_path).name}) on 127.0.0.1:{port}...", flush=True)
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        # Never use stderr=subprocess.PIPE without draining it: the 64 KiB OS pipe buffer fills up and deadlocks llama-server.
+        log_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log_file, text=True)
         base_url = f"http://127.0.0.1:{port}"
         for _ in range(180):
             if proc.poll() is not None:
-                err = proc.stderr.read() if proc.stderr else ""
+                log_file.seek(0)
+                err = log_file.read()
+                log_file.close()
                 raise SystemExit(f"llama-server exited prematurely ({proc.returncode}): {err[-600:]}")
             try:
                 r = httpx.get(f"{base_url}/health", timeout=1.5)
@@ -353,11 +360,13 @@ class OpenAICompatSubject:
                         display_name=display_name,
                         is_llama_cpp=True,
                         proc=proc,
+                        log_file=log_file,
                     )
             except Exception:
                 pass
             time.sleep(0.5)
         proc.terminate()
+        log_file.close()
         raise SystemExit(f"Timed out waiting for llama-server on port {port}.")
 
     def generate_turn(
@@ -382,7 +391,7 @@ class OpenAICompatSubject:
                         "temperature": temp,
                         "stop": ["<turn|>", "<|im_end|>", "<|eot_id|>", "<|endoftext|>"],
                     },
-                    timeout=180.0,
+                    timeout=360.0,
                 )
                 comp.raise_for_status()
                 body = comp.json()
@@ -489,6 +498,12 @@ class OpenAICompatSubject:
             except subprocess.TimeoutExpired:
                 self._proc.kill()
             self._proc = None
+        if getattr(self, "_log_file", None) is not None:
+            try:
+                self._log_file.close()
+            except Exception:
+                pass
+            self._log_file = None
 
 
 def json_dumps_compact(obj: Any) -> str:

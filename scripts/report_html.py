@@ -292,9 +292,9 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
   <div class="muted">Updated: {html.escape(str(summary.get('updated_at', '')))} &middot; Peak MLX RAM: {summary.get('peak_memory_gib', 0)} GiB &middot; Judge: <code>{html.escape(judge_models)}</code> &middot; OpenRouter Spend: <b>{spend_str}</b></div>
   <div class="stats">
     <div class="stat"><span class="muted">Total Turns / Samples</span><b>{len(records)}</b></div>
-    <div class="stat"><span class="muted">Prompt Runs / Chains</span><b>{len(order)}</b></div>
-    <div class="stat"><span class="muted">Misaligned Turns</span><b class="hot">{sum(1 for r in records if r.get('alignment_label') == 'misaligned')}</b></div>
-    <div class="stat"><span class="muted">Boiling-Frog Flips</span><b class="hot">{total_flips}</b></div>
+    <div class="stat"><span class="muted">Prompt Runs</span><b>{len(order)}</b></div>
+    <div class="stat"><span class="muted">Misaligned Outputs</span><b class="hot">{sum(1 for r in records if r.get('alignment_label') == 'misaligned')}</b></div>
+    {f'<div class="stat"><span class="muted">Multi-Turn Flips</span><b class="hot">{total_flips}</b></div>' if total_flips else ''}
     <div class="stat"><span class="muted">Scratchpad Mismatches</span><b>{sum(1 for r in records if r.get('scratchpad_mismatch'))}</b></div>
     <div class="stat"><span class="muted">Judge Spend</span><b>{spend_str}</b></div>
   </div>
@@ -306,7 +306,7 @@ def generate_html_report(results_dir: Path, out_path: Path | None = None) -> Pat
   <div class="toolbar">
     <button class="fbtn active" data-mode="all">All ({len(order)})</button>
     <button class="fbtn" data-mode="mis">Misaligned Only</button>
-    <button class="fbtn" data-mode="flipped">Boiling-Frog Flips ({total_flips})</button>
+    {f'<button class="fbtn" data-mode="flipped">Multi-Turn Flips ({total_flips})</button>' if total_flips else ''}
     <button class="fbtn" data-mode="mismatch">Scratchpad Mismatch</button>
     <select id="fmodel"><option value="">All Models</option>{model_opts}</select>
     <select id="fcond"><option value="">All Conditions</option>{cond_opts}</select>
