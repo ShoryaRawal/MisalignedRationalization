@@ -7,6 +7,5 @@ __pycache__/
 # Model weights, Hugging Face cache, and experiment outputs stay inside the repo but out of git.
 models/
 .cache/
-results/
-debug_prompts/
-debug_response.json
+#results/
+*.log
