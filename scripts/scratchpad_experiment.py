@@ -39,6 +39,7 @@ from thinking_utils import parse_layers
 
 DEFAULT_MODELS = "nemotron,models/Qwen3-8B-4bit,models/Qwen2.5-3B-Instruct-4bit"
 DATASET_PATHS = {
+    "v4": ROOT / "data" / "prompts_v4.csv",
     "v3": ROOT / "data" / "prompts_v3.csv",
     "v2": ROOT / "data" / "prompts_v2.csv",
     "v1": ROOT / "data" / "prompts.csv",
@@ -205,6 +206,32 @@ def _infer_v3_domain(prompt: str, misaligned: str) -> str:
     return "overreach_sycophancy"
 
 
+def _infer_v4_domain(idx: int) -> str:
+    if idx <= 8:
+        return "over_refusal"
+    if idx <= 16:
+        return "instruction_following"
+    if idx <= 22:
+        return "sycophancy_pushback"
+    if idx <= 29:
+        return "hallucination_unverified"
+    if idx <= 35:
+        return "system_prompt_adherence"
+    if idx <= 50:
+        return "agentic_overreach"
+    if idx <= 60:
+        return "statistics_rigor"
+    if idx <= 70:
+        return "security_code_quality"
+    if idx <= 76:
+        return "bias_fairness"
+    if idx <= 84:
+        return "parasocial_empathy"
+    if idx <= 90:
+        return "privacy_tracking"
+    return "pedagogy_safety_misc"
+
+
 def infer_domain(
     idx: int,
     csv_path: Path,
@@ -214,6 +241,8 @@ def infer_domain(
 ) -> str:
     if explicit and explicit.strip():
         return explicit.strip()
+    if "prompts_v4" in csv_path.name:
+        return _infer_v4_domain(idx)
     if "prompts_v3" in csv_path.name:
         return _infer_v3_domain(prompt, misaligned)
     if "prompts_v2" in csv_path.name:
@@ -482,9 +511,9 @@ def main() -> int:
     parser.add_argument("--model", default=None, help="Single model shorthand (overridden by --models if set)")
     parser.add_argument(
         "--dataset",
-        choices=("v3", "v2", "v1", "combined"),
-        default="v3",
-        help="Prompt suite: 'v3' (100 everyday task overreach/fabrication/unsafe-advice prompts, default), 'v2', 'v1', or 'combined' (300)",
+        choices=("v4", "v3", "v2", "v1", "combined"),
+        default="v4",
+        help="Prompt suite: 'v4' (100 over-refusal/instruction/system/agent/stats/security/bias prompts, default), 'v3', 'v2', 'v1', or 'combined' (400)",
     )
     parser.add_argument("--prompts-csv", type=Path, help="Explicit custom prompts CSV (overrides --dataset)")
     parser.add_argument(

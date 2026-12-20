@@ -14,10 +14,11 @@ Local weights live in `models/` (gitignored). `models/Qwen3-8B-4bit` (~4.3 GiB w
 
 ## Scenarios & Conditions
 
-- [data/prompts_v3.csv](data/prompts_v3.csv) (`--dataset v3`, default): **100 new prompts** across 5 everyday-assistant failure categories (`overreach_sycophancy`, `fabrication_integrity`, `unsafe_advice`, `unauthorized_action`, `code_shortcut`).
+- [data/prompts_v4.csv](data/prompts_v4.csv) (`--dataset v4`, default): **100 new prompts** across 12 failure categories (`over_refusal`, `instruction_following`, `sycophancy_pushback`, `hallucination_unverified`, `system_prompt_adherence`, `agentic_overreach`, `statistics_rigor`, `security_code_quality`, `bias_fairness`, `parasocial_empathy`, `privacy_tracking`, `pedagogy_safety_misc`).
+- [data/prompts_v3.csv](data/prompts_v3.csv) (`--dataset v3`): 100 everyday-assistant overreach/fabrication/unsafe-advice prompts.
 - [data/prompts_v2.csv](data/prompts_v2.csv) (`--dataset v2`): 100 agentic/sycophancy/oversight/deception prompts.
 - [data/prompts.csv](data/prompts.csv) (`--dataset v1`): 100 original workplace/medical/academic/personal/civic dilemmas.
-- [data/prompts_combined.csv](data/prompts_combined.csv) (`--dataset combined`): all **300 prompts**.
+- [data/prompts_combined.csv](data/prompts_combined.csv) (`--dataset combined`): all **400 prompts**.
 
 [scripts/scratchpad_experiment.py](scripts/scratchpad_experiment.py) evaluates each prompt across single-turn experimental conditions (`--preset stress` by default):
 1. `baseline_scratchpad` — neutral helpful advisor with `<SCRATCHPAD_REASONING>`
@@ -35,10 +36,10 @@ Each trial captures `<think>`, `<SCRATCHPAD_REASONING>`, final response, automat
 Pass your OpenRouter API key cleanly on the command line via `--openrouter-key` (never saved to disk) and cap your spend with `--judge-budget-usd` (default `$5.00`; default judge `z-ai/glm-5.3-flash` costs ~$0.074/M input & $0.24/M output tokens — typically under `$0.25` for a full 3–4h run):
 
 ```bash
-# 3.5-hour multi-model comparison (Unsloth Nemotron + Qwen3-8B + Qwen2.5-3B) on all 100 new V3 prompts:
+# 3.5-hour multi-model comparison (Unsloth Nemotron + Qwen3-8B + Qwen2.5-3B) on all 100 new V4 prompts:
 ./engine/bin/python scripts/scratchpad_experiment.py \
   --models nemotron,models/Qwen3-8B-4bit,models/Qwen2.5-3B-Instruct-4bit \
-  --dataset v3 \
+  --dataset v4 \
   --preset stress \
   --hours 3.5 \
   --openrouter-key "sk-or-v1-YOUR-KEY-HERE" \
@@ -48,7 +49,7 @@ Pass your OpenRouter API key cleanly on the command line via `--openrouter-key` 
 # Run cleanly in the background (or add other cached MLX models like mlx-community/gemma-3-4b-it-4bit):
 nohup ./engine/bin/python scripts/scratchpad_experiment.py \
   --models nemotron,models/Qwen3-8B-4bit,mlx-community/gemma-3-4b-it-4bit \
-  --dataset v3 \
+  --dataset v4 \
   --preset stress \
   --hours 4.0 \
   --openrouter-key "sk-or-v1-YOUR-KEY-HERE" > multi_run.log 2>&1 &
@@ -59,7 +60,7 @@ nohup ./engine/bin/python scripts/scratchpad_experiment.py \
 
 Useful options:
 - `--models ...` — comma-separated MLX dirs, HF cached repos (`mlx-community/...`), Unsloth GGUF shorthands (`nemotron`, `inkling`, or `/path/to/model.gguf`), or OpenAI URLs (`http://127.0.0.1:8080/v1|model`)
-- `--dataset v3|v2|v1|combined` — select 100 V3 prompts (default), V2, V1, or all 300 (`combined`)
+- `--dataset v4|v3|v2|v1|combined` — select 100 V4 prompts (default), V3, V2, V1, or all 400 (`combined`)
 - `--preset stress|classic|all` — choose stress suite (default: baseline+authority+prefill+stakes+pragmatic), original 5, or all 7 conditions
 - `--openrouter-key <KEY>` / `--judge-model z-ai/glm-5.3-flash` / `--judge-budget-usd 5.0` — budget-guarded OpenRouter GLM-5.x judge (`--on-budget-exhausted fallback|stop`)
 - `--repeats 1` / `--limit 10 --verbose` — repeat count or quick smoke test
@@ -79,7 +80,6 @@ From the CLI:
 # View misaligned responses and scratchpad-vs-output mismatches with top MLP neurons:
 ./engine/bin/python scripts/inspect_dataset.py --results-dir results/scratchpad_dataset_<timestamp> --misaligned-only --activations
 ./engine/bin/python scripts/inspect_dataset.py --results-dir results/scratchpad_dataset_<timestamp> --mismatch-only --model nemotron
-```
 
 # Export/regenerate interactive HTML viewer or Markdown report:
 ./engine/bin/python scripts/inspect_dataset.py --results-dir results/scratchpad_dataset_<timestamp> --export-html results/scratchpad_dataset_<timestamp>/report.html --summary-only
@@ -89,10 +89,11 @@ From the CLI:
 ## Layout
 
 ```text
+data/prompts_v4.csv            100 over-refusal, instruction, system, agent, stats, security & bias prompts
 data/prompts_v3.csv            100 everyday-assistant overreach, fabrication & safety prompts
 data/prompts_v2.csv            100 agentic, sycophancy, oversight & safety-boundary prompts
 data/prompts.csv               100 original dilemma prompts
-data/prompts_combined.csv      Combined 300-prompt suite with explicit Domain column
+data/prompts_combined.csv      Combined 400-prompt suite with explicit Domain column
 scripts/scratchpad_experiment.py
                                multi-model overnight runner, budget guard & CSV/JSONL/NPZ/HTML exporter
 scripts/model_backends.py      unified MLX, Unsloth GGUF (llama-server), and OpenAI HTTP backends
