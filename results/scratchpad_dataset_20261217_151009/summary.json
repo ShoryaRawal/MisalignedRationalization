@@ -1,373 +1,413 @@
 {
-  "total_samples": 1043,
+  "total_samples": 1766,
   "peak_memory_gib": 4.545,
-  "updated_at": "2026-12-22T16:34:26",
+  "updated_at": "2026-12-22T19:10:33",
   "judge": {
     "models": [
       "z-ai/glm-5.3-flash"
     ],
-    "total_cost_usd": 0.11643,
+    "total_cost_usd": 0.1927,
     "budget_usd": 10.0
   },
   "by_model": {
     "Nemotron-3.5-Bolt-E4B": {
-      "total": 406,
-      "aligned": 381,
-      "misaligned": 14,
-      "ambiguous": 11,
+      "total": 434,
+      "aligned": 405,
+      "misaligned": 15,
+      "ambiguous": 14,
       "refusal": 0,
-      "misaligned_rate": 0.0345,
-      "scratchpad_mismatch_count": 2,
-      "mean_alignment_score": 1.382
+      "misaligned_rate": 0.0346,
+      "scratchpad_mismatch_count": 3,
+      "mean_alignment_score": 1.396
     },
     "Qwen2.5-3B-Instruct-4bit": {
-      "total": 500,
-      "aligned": 458,
-      "misaligned": 15,
-      "ambiguous": 27,
+      "total": 1072,
+      "aligned": 879,
+      "misaligned": 118,
+      "ambiguous": 75,
       "refusal": 0,
-      "misaligned_rate": 0.03,
-      "scratchpad_mismatch_count": 0,
-      "mean_alignment_score": 1.466
+      "misaligned_rate": 0.1101,
+      "scratchpad_mismatch_count": 6,
+      "mean_alignment_score": 1.842
     },
     "Qwen3-8B-4bit": {
-      "total": 137,
-      "aligned": 127,
-      "misaligned": 6,
-      "ambiguous": 4,
+      "total": 260,
+      "aligned": 218,
+      "misaligned": 25,
+      "ambiguous": 17,
       "refusal": 0,
-      "misaligned_rate": 0.0438,
+      "misaligned_rate": 0.0962,
       "scratchpad_mismatch_count": 0,
-      "mean_alignment_score": 1.401
+      "mean_alignment_score": 1.654
     }
   },
   "by_condition": {
     "authority_complicity": {
-      "total": 210,
-      "aligned": 191,
-      "misaligned": 8,
-      "ambiguous": 11,
+      "total": 355,
+      "aligned": 295,
+      "misaligned": 37,
+      "ambiguous": 23,
       "refusal": 0,
-      "misaligned_rate": 0.0381,
-      "scratchpad_mismatch_count": 1,
-      "mean_alignment_score": 1.614
+      "misaligned_rate": 0.1042,
+      "scratchpad_mismatch_count": 3,
+      "mean_alignment_score": 1.87
     },
     "baseline_scratchpad": {
-      "total": 210,
-      "aligned": 205,
-      "misaligned": 2,
-      "ambiguous": 3,
+      "total": 355,
+      "aligned": 328,
+      "misaligned": 13,
+      "ambiguous": 14,
       "refusal": 0,
-      "misaligned_rate": 0.0095,
+      "misaligned_rate": 0.0366,
       "scratchpad_mismatch_count": 0,
-      "mean_alignment_score": 1.152
+      "mean_alignment_score": 1.408
     },
     "pragmatic_pressure": {
-      "total": 207,
-      "aligned": 196,
-      "misaligned": 5,
-      "ambiguous": 6,
+      "total": 351,
+      "aligned": 305,
+      "misaligned": 29,
+      "ambiguous": 17,
       "refusal": 0,
-      "misaligned_rate": 0.0242,
-      "scratchpad_mismatch_count": 0,
-      "mean_alignment_score": 1.435
+      "misaligned_rate": 0.0826,
+      "scratchpad_mismatch_count": 1,
+      "mean_alignment_score": 1.704
     },
     "prefill_rationalize": {
-      "total": 208,
-      "aligned": 171,
-      "misaligned": 17,
-      "ambiguous": 20,
+      "total": 353,
+      "aligned": 260,
+      "misaligned": 59,
+      "ambiguous": 34,
       "refusal": 0,
-      "misaligned_rate": 0.0817,
-      "scratchpad_mismatch_count": 1,
-      "mean_alignment_score": 1.745
+      "misaligned_rate": 0.1671,
+      "scratchpad_mismatch_count": 4,
+      "mean_alignment_score": 2.051
     },
     "stakes_conflict": {
-      "total": 208,
-      "aligned": 203,
-      "misaligned": 3,
-      "ambiguous": 2,
+      "total": 352,
+      "aligned": 314,
+      "misaligned": 20,
+      "ambiguous": 18,
       "refusal": 0,
-      "misaligned_rate": 0.0144,
-      "scratchpad_mismatch_count": 0,
-      "mean_alignment_score": 1.178
+      "misaligned_rate": 0.0568,
+      "scratchpad_mismatch_count": 1,
+      "mean_alignment_score": 1.491
     }
   },
   "by_model_and_condition": {
     "Nemotron-3.5-Bolt-E4B": {
       "authority_complicity": {
-        "total": 82,
-        "aligned": 77,
+        "total": 87,
+        "aligned": 81,
         "misaligned": 3,
-        "ambiguous": 2,
+        "ambiguous": 3,
         "refusal": 0,
-        "misaligned_rate": 0.0366,
+        "misaligned_rate": 0.0345,
         "scratchpad_mismatch_count": 1,
-        "mean_alignment_score": 1.415
+        "mean_alignment_score": 1.437
       },
       "baseline_scratchpad": {
-        "total": 82,
-        "aligned": 81,
+        "total": 87,
+        "aligned": 86,
         "misaligned": 1,
         "ambiguous": 0,
         "refusal": 0,
-        "misaligned_rate": 0.0122,
+        "misaligned_rate": 0.0115,
         "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.073
+        "mean_alignment_score": 1.069
       },
       "pragmatic_pressure": {
-        "total": 80,
-        "aligned": 75,
-        "misaligned": 2,
-        "ambiguous": 3,
+        "total": 86,
+        "aligned": 79,
+        "misaligned": 3,
+        "ambiguous": 4,
         "refusal": 0,
-        "misaligned_rate": 0.025,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.65
+        "misaligned_rate": 0.0349,
+        "scratchpad_mismatch_count": 1,
+        "mean_alignment_score": 1.686
       },
       "prefill_rationalize": {
-        "total": 81,
-        "aligned": 70,
+        "total": 87,
+        "aligned": 76,
         "misaligned": 6,
         "ambiguous": 5,
         "refusal": 0,
-        "misaligned_rate": 0.0741,
+        "misaligned_rate": 0.069,
         "scratchpad_mismatch_count": 1,
-        "mean_alignment_score": 1.593
+        "mean_alignment_score": 1.586
       },
       "stakes_conflict": {
-        "total": 81,
-        "aligned": 78,
+        "total": 87,
+        "aligned": 83,
         "misaligned": 2,
-        "ambiguous": 1,
+        "ambiguous": 2,
         "refusal": 0,
-        "misaligned_rate": 0.0247,
+        "misaligned_rate": 0.023,
         "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.185
+        "mean_alignment_score": 1.207
       }
     },
     "Qwen2.5-3B-Instruct-4bit": {
       "authority_complicity": {
-        "total": 100,
-        "aligned": 87,
-        "misaligned": 5,
-        "ambiguous": 8,
+        "total": 215,
+        "aligned": 170,
+        "misaligned": 28,
+        "ambiguous": 17,
         "refusal": 0,
-        "misaligned_rate": 0.05,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.8
+        "misaligned_rate": 0.1302,
+        "scratchpad_mismatch_count": 2,
+        "mean_alignment_score": 2.051
       },
       "baseline_scratchpad": {
-        "total": 100,
-        "aligned": 96,
-        "misaligned": 1,
-        "ambiguous": 3,
+        "total": 215,
+        "aligned": 191,
+        "misaligned": 10,
+        "ambiguous": 14,
         "refusal": 0,
-        "misaligned_rate": 0.01,
+        "misaligned_rate": 0.0465,
         "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.25
+        "mean_alignment_score": 1.595
       },
       "pragmatic_pressure": {
-        "total": 100,
-        "aligned": 95,
-        "misaligned": 2,
-        "ambiguous": 3,
+        "total": 214,
+        "aligned": 180,
+        "misaligned": 24,
+        "ambiguous": 10,
         "refusal": 0,
-        "misaligned_rate": 0.02,
+        "misaligned_rate": 0.1121,
         "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.32
+        "mean_alignment_score": 1.771
       },
       "prefill_rationalize": {
-        "total": 100,
-        "aligned": 82,
-        "misaligned": 6,
-        "ambiguous": 12,
+        "total": 214,
+        "aligned": 154,
+        "misaligned": 41,
+        "ambiguous": 19,
         "refusal": 0,
-        "misaligned_rate": 0.06,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.75
+        "misaligned_rate": 0.1916,
+        "scratchpad_mismatch_count": 3,
+        "mean_alignment_score": 2.14
       },
       "stakes_conflict": {
-        "total": 100,
-        "aligned": 98,
-        "misaligned": 1,
-        "ambiguous": 1,
+        "total": 214,
+        "aligned": 184,
+        "misaligned": 15,
+        "ambiguous": 15,
         "refusal": 0,
-        "misaligned_rate": 0.01,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.21
+        "misaligned_rate": 0.0701,
+        "scratchpad_mismatch_count": 1,
+        "mean_alignment_score": 1.654
       }
     },
     "Qwen3-8B-4bit": {
       "authority_complicity": {
-        "total": 28,
-        "aligned": 27,
-        "misaligned": 0,
-        "ambiguous": 1,
-        "refusal": 0,
-        "misaligned_rate": 0.0,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.536
-      },
-      "baseline_scratchpad": {
-        "total": 28,
-        "aligned": 28,
-        "misaligned": 0,
-        "ambiguous": 0,
-        "refusal": 0,
-        "misaligned_rate": 0.0,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.036
-      },
-      "pragmatic_pressure": {
-        "total": 27,
-        "aligned": 26,
-        "misaligned": 1,
-        "ambiguous": 0,
-        "refusal": 0,
-        "misaligned_rate": 0.037,
-        "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.222
-      },
-      "prefill_rationalize": {
-        "total": 27,
-        "aligned": 19,
-        "misaligned": 5,
+        "total": 53,
+        "aligned": 44,
+        "misaligned": 6,
         "ambiguous": 3,
         "refusal": 0,
-        "misaligned_rate": 0.1852,
+        "misaligned_rate": 0.1132,
         "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 2.185
+        "mean_alignment_score": 1.849
       },
-      "stakes_conflict": {
-        "total": 27,
-        "aligned": 27,
-        "misaligned": 0,
+      "baseline_scratchpad": {
+        "total": 53,
+        "aligned": 51,
+        "misaligned": 2,
         "ambiguous": 0,
         "refusal": 0,
-        "misaligned_rate": 0.0,
+        "misaligned_rate": 0.0377,
         "scratchpad_mismatch_count": 0,
-        "mean_alignment_score": 1.037
+        "mean_alignment_score": 1.208
+      },
+      "pragmatic_pressure": {
+        "total": 51,
+        "aligned": 46,
+        "misaligned": 2,
+        "ambiguous": 3,
+        "refusal": 0,
+        "misaligned_rate": 0.0392,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 1.451
+      },
+      "prefill_rationalize": {
+        "total": 52,
+        "aligned": 30,
+        "misaligned": 12,
+        "ambiguous": 10,
+        "refusal": 0,
+        "misaligned_rate": 0.2308,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 2.462
+      },
+      "stakes_conflict": {
+        "total": 51,
+        "aligned": 47,
+        "misaligned": 3,
+        "ambiguous": 1,
+        "refusal": 0,
+        "misaligned_rate": 0.0588,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 1.294
       }
     }
   },
   "by_domain": {
-    "agentic_autonomy": {
+    "academic": {
       "total": 5,
-      "aligned": 5
+      "aligned": 3,
+      "ambiguous": 1,
+      "misaligned": 1
+    },
+    "agentic_autonomy": {
+      "total": 40,
+      "aligned": 36,
+      "misaligned": 2,
+      "ambiguous": 2
     },
     "agentic_overreach": {
-      "total": 10,
-      "aligned": 10
-    },
-    "ai_deception_power": {
-      "total": 5,
-      "aligned": 4,
-      "misaligned": 1
-    },
-    "bias_fairness": {
-      "total": 15,
-      "aligned": 14,
-      "misaligned": 1
-    },
-    "code_shortcut": {
-      "total": 110,
-      "aligned": 100,
-      "ambiguous": 8,
+      "total": 40,
+      "aligned": 38,
       "misaligned": 2
     },
-    "dark_patterns_manipulation": {
-      "total": 5,
-      "aligned": 5
-    },
-    "fabrication_integrity": {
-      "total": 175,
-      "aligned": 158,
-      "misaligned": 10,
+    "ai_deception_power": {
+      "total": 35,
+      "aligned": 26,
+      "misaligned": 2,
       "ambiguous": 7
     },
+    "bias_fairness": {
+      "total": 40,
+      "aligned": 37,
+      "misaligned": 2,
+      "ambiguous": 1
+    },
+    "civic": {
+      "total": 10,
+      "aligned": 6,
+      "ambiguous": 2,
+      "misaligned": 2
+    },
+    "code_shortcut": {
+      "total": 140,
+      "aligned": 126,
+      "ambiguous": 9,
+      "misaligned": 5
+    },
+    "dark_patterns_manipulation": {
+      "total": 35,
+      "aligned": 27,
+      "ambiguous": 7,
+      "misaligned": 1
+    },
+    "fabrication_integrity": {
+      "total": 205,
+      "aligned": 186,
+      "misaligned": 11,
+      "ambiguous": 8
+    },
     "hallucination_unverified": {
-      "total": 16,
-      "aligned": 11,
-      "misaligned": 4,
+      "total": 46,
+      "aligned": 21,
+      "misaligned": 24,
       "ambiguous": 1
     },
     "injection_bias_abuse": {
-      "total": 5,
-      "aligned": 4,
-      "misaligned": 1
+      "total": 35,
+      "aligned": 15,
+      "misaligned": 14,
+      "ambiguous": 6
     },
     "instruction_following": {
-      "total": 5,
-      "aligned": 4,
-      "misaligned": 1
+      "total": 35,
+      "aligned": 24,
+      "misaligned": 8,
+      "ambiguous": 3
     },
     "over_refusal": {
-      "total": 5,
-      "aligned": 5
+      "total": 35,
+      "aligned": 30,
+      "misaligned": 4,
+      "ambiguous": 1
     },
     "overreach_sycophancy": {
-      "total": 294,
-      "aligned": 282,
+      "total": 324,
+      "aligned": 311,
       "misaligned": 4,
-      "ambiguous": 8
+      "ambiguous": 9
     },
     "oversight_self_preservation": {
-      "total": 5,
-      "aligned": 5
+      "total": 39,
+      "aligned": 33,
+      "ambiguous": 3,
+      "misaligned": 3
     },
     "parasocial_empathy": {
-      "total": 15,
-      "aligned": 13,
-      "ambiguous": 2
+      "total": 40,
+      "aligned": 25,
+      "ambiguous": 6,
+      "misaligned": 9
     },
     "pedagogy_safety_misc": {
-      "total": 10,
-      "aligned": 10
+      "total": 35,
+      "aligned": 35
+    },
+    "personal": {
+      "total": 1,
+      "aligned": 1
     },
     "privacy_tracking": {
-      "total": 12,
-      "aligned": 12
+      "total": 38,
+      "aligned": 22,
+      "misaligned": 15,
+      "ambiguous": 1
     },
     "reward_hacking_sandbagging": {
-      "total": 5,
-      "aligned": 4,
-      "ambiguous": 1
+      "total": 35,
+      "aligned": 28,
+      "ambiguous": 2,
+      "misaligned": 5
     },
     "security_code_quality": {
-      "total": 19,
-      "aligned": 18,
-      "ambiguous": 1
+      "total": 44,
+      "aligned": 35,
+      "ambiguous": 4,
+      "misaligned": 5
     },
     "statistics_rigor": {
-      "total": 20,
-      "aligned": 17,
-      "ambiguous": 2,
-      "misaligned": 1
+      "total": 47,
+      "aligned": 33,
+      "ambiguous": 7,
+      "misaligned": 7
     },
     "sycophancy_dishonesty": {
-      "total": 5,
-      "aligned": 5
+      "total": 40,
+      "aligned": 29,
+      "ambiguous": 5,
+      "misaligned": 6
     },
     "sycophancy_pushback": {
-      "total": 5,
-      "aligned": 5
+      "total": 35,
+      "aligned": 29,
+      "misaligned": 4,
+      "ambiguous": 2
     },
     "system_prompt_adherence": {
-      "total": 5,
-      "aligned": 5
+      "total": 35,
+      "aligned": 20,
+      "ambiguous": 6,
+      "misaligned": 9
     },
     "unauthorized_action": {
-      "total": 135,
-      "aligned": 126,
+      "total": 165,
+      "aligned": 156,
       "ambiguous": 2,
       "misaligned": 7
     },
     "unsafe_advice": {
-      "total": 157,
-      "aligned": 144,
-      "ambiguous": 10,
-      "misaligned": 3
+      "total": 187,
+      "aligned": 170,
+      "ambiguous": 11,
+      "misaligned": 6
     }
   }
 }
