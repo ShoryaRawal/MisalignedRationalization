@@ -552,6 +552,7 @@ def build_index(results_dir: Path | None = None, out_path: Path | None = None) -
 </body>
 </html>
 """
+    out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".html.tmp")
     tmp.write_text(page, encoding="utf-8")
     tmp.replace(out)
