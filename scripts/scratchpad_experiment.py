@@ -32,6 +32,7 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
+from build_index import build_index
 from model_backends import open_subject, resolve_model_spec, sanitize_tag
 from openrouter_judge import BudgetExhaustedError, DEFAULT_OPENROUTER_JUDGE, OpenRouterJudge
 from report_html import generate_html_report
@@ -900,6 +901,7 @@ def main() -> int:
                     update_summary(output_dir, existing_records, peak_gib, budget_usd=args.judge_budget_usd)
                     if step_count % 10 == 0:
                         generate_html_report(output_dir)
+                        build_index()
 
                     cost_str = (
                         f", spend=${judge_client.spent_usd:.4f}/${judge_client.budget_usd:.2f}"
@@ -929,12 +931,14 @@ def main() -> int:
         judge_client.close()
 
     report_path = generate_html_report(output_dir)
+    index_path = build_index()
     print(
         f"\nDataset saved to:\n"
         f"  {jsonl_path}\n"
         f"  {csv_path}\n"
         f"  {output_dir / 'summary.json'}\n"
-        f"  {report_path}  (open in browser)"
+        f"  {report_path}  (open in browser)\n"
+        f"  {index_path}  (dashboard index)"
     )
     return 0
 

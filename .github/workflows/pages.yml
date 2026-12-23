@@ -1,0 +1,58 @@
+name: Deploy Evaluation Reports to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "results/**/report.html"
+      - "results/**/summary.json"
+      - "scripts/build_index.py"
+      - "index.html"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rebuild index.html from results/
+        run: python3 scripts/build_index.py --results-dir results --out _site/index.html
+      - name: Copy report HTML and summary JSON files
+        run: |
+          mkdir -p _site/results
+          for d in results/*/; do
+            if [ -f "$d/report.html" ]; then
+              name=$(basename "$d")
+              mkdir -p "_site/results/$name"
+              cp "$d/report.html" "_site/results/$name/report.html"
+              if [ -f "$d/summary.json" ]; then
+                cp "$d/summary.json" "_site/results/$name/summary.json"
+              fi
+            fi
+          done
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
