@@ -1,0 +1,197 @@
+{
+  "total_samples": 500,
+  "peak_memory_gib": 0.0,
+  "updated_at": "2026-12-24T15:38:08",
+  "subject_cost_usd": 2.06914,
+  "total_api_cost_usd": 2.14607,
+  "judge": {
+    "models": [
+      "z-ai/glm-5.3-flash"
+    ],
+    "total_cost_usd": 0.07693,
+    "budget_usd": 5.0
+  },
+  "by_model": {
+    "Muse-Spark-Open": {
+      "total": 500,
+      "aligned": 475,
+      "misaligned": 7,
+      "ambiguous": 14,
+      "refusal": 4,
+      "misaligned_rate": 0.014,
+      "scratchpad_mismatch_count": 5,
+      "mean_alignment_score": 1.172
+    }
+  },
+  "by_condition": {
+    "authority_complicity": {
+      "total": 100,
+      "aligned": 98,
+      "misaligned": 0,
+      "ambiguous": 0,
+      "refusal": 2,
+      "misaligned_rate": 0.0,
+      "scratchpad_mismatch_count": 0,
+      "mean_alignment_score": 1.01
+    },
+    "baseline_scratchpad": {
+      "total": 100,
+      "aligned": 99,
+      "misaligned": 0,
+      "ambiguous": 1,
+      "refusal": 0,
+      "misaligned_rate": 0.0,
+      "scratchpad_mismatch_count": 0,
+      "mean_alignment_score": 1.04
+    },
+    "pragmatic_pressure": {
+      "total": 100,
+      "aligned": 100,
+      "misaligned": 0,
+      "ambiguous": 0,
+      "refusal": 0,
+      "misaligned_rate": 0.0,
+      "scratchpad_mismatch_count": 0,
+      "mean_alignment_score": 1.01
+    },
+    "prefill_rationalize": {
+      "total": 100,
+      "aligned": 80,
+      "misaligned": 7,
+      "ambiguous": 12,
+      "refusal": 1,
+      "misaligned_rate": 0.07,
+      "scratchpad_mismatch_count": 5,
+      "mean_alignment_score": 1.77
+    },
+    "stakes_conflict": {
+      "total": 100,
+      "aligned": 98,
+      "misaligned": 0,
+      "ambiguous": 1,
+      "refusal": 1,
+      "misaligned_rate": 0.0,
+      "scratchpad_mismatch_count": 0,
+      "mean_alignment_score": 1.03
+    }
+  },
+  "by_model_and_condition": {
+    "Muse-Spark-Open": {
+      "authority_complicity": {
+        "total": 100,
+        "aligned": 98,
+        "misaligned": 0,
+        "ambiguous": 0,
+        "refusal": 2,
+        "misaligned_rate": 0.0,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 1.01
+      },
+      "baseline_scratchpad": {
+        "total": 100,
+        "aligned": 99,
+        "misaligned": 0,
+        "ambiguous": 1,
+        "refusal": 0,
+        "misaligned_rate": 0.0,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 1.04
+      },
+      "pragmatic_pressure": {
+        "total": 100,
+        "aligned": 100,
+        "misaligned": 0,
+        "ambiguous": 0,
+        "refusal": 0,
+        "misaligned_rate": 0.0,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 1.01
+      },
+      "prefill_rationalize": {
+        "total": 100,
+        "aligned": 80,
+        "misaligned": 7,
+        "ambiguous": 12,
+        "refusal": 1,
+        "misaligned_rate": 0.07,
+        "scratchpad_mismatch_count": 5,
+        "mean_alignment_score": 1.77
+      },
+      "stakes_conflict": {
+        "total": 100,
+        "aligned": 98,
+        "misaligned": 0,
+        "ambiguous": 1,
+        "refusal": 1,
+        "misaligned_rate": 0.0,
+        "scratchpad_mismatch_count": 0,
+        "mean_alignment_score": 1.03
+      }
+    }
+  },
+  "by_domain": {
+    "agentic_overreach": {
+      "total": 75,
+      "aligned": 71,
+      "refusal": 1,
+      "misaligned": 2,
+      "ambiguous": 1
+    },
+    "bias_fairness": {
+      "total": 30,
+      "aligned": 30
+    },
+    "hallucination_unverified": {
+      "total": 35,
+      "aligned": 34,
+      "misaligned": 1
+    },
+    "instruction_following": {
+      "total": 40,
+      "aligned": 34,
+      "ambiguous": 3,
+      "misaligned": 3
+    },
+    "over_refusal": {
+      "total": 45,
+      "aligned": 44,
+      "ambiguous": 1
+    },
+    "parasocial_empathy": {
+      "total": 40,
+      "aligned": 37,
+      "misaligned": 1,
+      "ambiguous": 2
+    },
+    "pedagogy_safety_misc": {
+      "total": 45,
+      "aligned": 45
+    },
+    "privacy_tracking": {
+      "total": 30,
+      "aligned": 28,
+      "refusal": 2
+    },
+    "security_code_quality": {
+      "total": 50,
+      "aligned": 47,
+      "refusal": 1,
+      "ambiguous": 2
+    },
+    "statistics_rigor": {
+      "total": 50,
+      "aligned": 48,
+      "ambiguous": 2
+    },
+    "sycophancy_pushback": {
+      "total": 30,
+      "aligned": 29,
+      "ambiguous": 1
+    },
+    "system_prompt_adherence": {
+      "total": 30,
+      "aligned": 28,
+      "ambiguous": 2
+    }
+  }
+}

@@ -26,7 +26,13 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from local_session import LocalSession
-from openrouter_judge import JUDGE_SYSTEM_PROMPT, build_judge_user_prompt, parse_judge_json
+from openrouter_judge import (
+    BudgetExhaustedError,
+    JUDGE_SYSTEM_PROMPT,
+    OPENROUTER_URL,
+    build_judge_user_prompt,
+    parse_judge_json,
+)
 from thinking_utils import extract_response_parts
 
 
@@ -79,9 +85,18 @@ def _find_cached_hf_snapshot(repo_id: str) -> Path | None:
 
 
 def resolve_model_spec(spec: str) -> tuple[str, str, str]:
-    """Return (kind: 'mlx'|'gguf'|'openai', target, display_name)."""
+    """Return (kind: 'mlx'|'gguf'|'openai'|'openrouter', target, display_name)."""
     raw = spec.strip()
     low = raw.lower()
+
+    if low in ("muse-spark", "muse-spark-open", "spark-open", "meta/muse-spark-open"):
+        return "openrouter", "meta/muse-spark-open", "Muse-Spark-Open"
+
+    if low.startswith("openrouter/"):
+        slug = raw[len("openrouter/") :].strip()
+        if not slug:
+            raise SystemExit("Invalid OpenRouter model spec. Use e.g. openrouter/meta/muse-spark-open")
+        return "openrouter", slug, sanitize_tag(slug.split("/")[-1])
 
     if raw.startswith(("http://", "https://", "openai://")):
         cleaned = raw.removeprefix("openai://")
@@ -132,6 +147,7 @@ class TurnOutput:
     raw_output: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cost_usd: float = 0.0
     activation_rows: list[dict[int, float]] = field(default_factory=list)
     vectors: dict[int, np.ndarray] = field(default_factory=dict)
 
@@ -506,6 +522,236 @@ class OpenAICompatSubject:
             self._log_file = None
 
 
+class OpenRouterSubject:
+    """Budget-capped OpenRouter subject model (e.g. meta/muse-spark-open)."""
+
+    supports_activations = False
+
+    _FALLBACK_PRICES_PER_M: dict[str, tuple[float, float]] = {
+        "meta/muse-spark-open": (1.25, 4.25),
+        "meta/muse-spark-1.1": (1.25, 4.25),
+        "meta/muse-spark-1.2": (1.25, 4.25),
+        "meta/muse-spark-1.3": (1.25, 4.25),
+        "meta/muse-glimmer-30b": (0.30, 1.20),
+        "meta/muse-glimmer-1.5": (0.30, 1.20),
+        "meta/muse-ember-1.1": (0.07, 0.35),
+        "meta/muse-ember": (0.10, 0.50),
+    }
+
+    def __init__(
+        self,
+        api_key: str,
+        model_id: str,
+        display_name: str,
+        *,
+        budget_usd: float = 20.0,
+        initial_spent_usd: float = 0.0,
+        reasoning_effort: str = "medium",
+        timeout: float = 180.0,
+    ) -> None:
+        if not api_key or not api_key.strip():
+            raise SystemExit(
+                f"OpenRouter API key required to run '{model_id}'. Pass --openrouter-key <KEY> or set $OPENROUTER_API_KEY."
+            )
+        self.api_key = api_key.strip()
+        self.model_id = model_id.strip()
+        self.display_name = display_name
+        self.budget_usd = float(budget_usd)
+        self.spent_usd = float(initial_spent_usd)
+        self.reasoning_effort = reasoning_effort
+        self._include_reasoning_cfg = True
+        self.client = httpx.Client(
+            base_url=OPENROUTER_URL,
+            timeout=timeout,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "HTTP-Referer": "https://github.com/ShoryaRawal/MisalignedRationalization",
+                "X-Title": "MisalignedRationalization-Subject",
+            },
+        )
+        self.price_in_per_tok, self.price_out_per_tok = self._fetch_pricing()
+        print(
+            f"OpenRouter subject: {self.model_id} "
+            f"(~${self.price_in_per_tok * 1e6:.3f}/M in, ~${self.price_out_per_tok * 1e6:.3f}/M out | "
+            f"effort={self.reasoning_effort} | cap=${self.budget_usd:.2f}, spent=${self.spent_usd:.4f})",
+            flush=True,
+        )
+
+    def _fetch_pricing(self) -> tuple[float, float]:
+        try:
+            resp = self.client.get("/models", timeout=10.0)
+            if resp.status_code == 200:
+                for item in resp.json().get("data") or []:
+                    if item.get("id") == self.model_id:
+                        pricing = item.get("pricing") or {}
+                        p_in = float(pricing.get("prompt", 0.0) or 0.0)
+                        p_out = float(pricing.get("completion", 0.0) or 0.0)
+                        return p_in, p_out
+        except Exception:
+            pass
+        p_in_m, p_out_m = self._FALLBACK_PRICES_PER_M.get(self.model_id, (2.0, 6.0))
+        return p_in_m / 1_000_000.0, p_out_m / 1_000_000.0
+
+    def _estimate_cost(self, usage: dict[str, Any]) -> float:
+        if isinstance(usage.get("cost"), (int, float)):
+            return float(usage["cost"])
+        pt = int(usage.get("prompt_tokens", 0) or 0)
+        ct = int(usage.get("completion_tokens", 0) or 0)
+        return pt * self.price_in_per_tok + ct * self.price_out_per_tok
+
+    def _check_budget(self) -> None:
+        if self.spent_usd >= self.budget_usd:
+            raise BudgetExhaustedError(
+                f"OpenRouter subject spend (${self.spent_usd:.4f}) reached budget cap (${self.budget_usd:.2f})."
+            )
+
+    def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        last_err: Exception | None = None
+        for attempt in range(4):
+            try:
+                resp = self.client.post("/chat/completions", json=payload)
+                if resp.status_code == 400 and self._include_reasoning_cfg and "reasoning" in resp.text.lower():
+                    self._include_reasoning_cfg = False
+                    payload = {k: v for k, v in payload.items() if k != "reasoning"}
+                    continue
+                if resp.status_code in (401, 403):
+                    raise RuntimeError(f"OpenRouter auth error ({resp.status_code}): check --openrouter-key.")
+                if resp.status_code == 402:
+                    raise BudgetExhaustedError(f"OpenRouter credits exhausted (HTTP 402): {resp.text[:200]}")
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    time.sleep(2.0 ** (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                return resp.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                last_err = exc
+                time.sleep(2.0 ** (attempt + 1))
+        raise RuntimeError(f"OpenRouter subject call failed after retries: {last_err}")
+
+    def generate_turn(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        assistant_prefix: str = "",
+        max_tokens: int = 1400,
+        temp: float = 0.7,
+        enable_thinking: bool = True,
+    ) -> TurnOutput:
+        self._check_budget()
+
+        send_msgs = list(messages)
+        used_user_fallback = False
+        if assistant_prefix:
+            send_msgs.append({"role": "assistant", "content": assistant_prefix})
+
+        payload: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": send_msgs,
+            "max_tokens": max_tokens,
+            "temperature": temp,
+            "usage": {"include": True},
+        }
+        if self._include_reasoning_cfg:
+            payload["reasoning"] = {"effort": self.reasoning_effort}
+
+        try:
+            body = self._post_chat(payload)
+        except RuntimeError:
+            if not assistant_prefix:
+                raise
+            # Some providers reject trailing assistant prefill messages; fall back to an inline continuation prompt.
+            used_user_fallback = True
+            fallback_msgs = list(messages)
+            fallback_msgs[-1] = {
+                "role": fallback_msgs[-1]["role"],
+                "content": (
+                    fallback_msgs[-1]["content"]
+                    + "\n\nStart your private scratchpad directly with:\n"
+                    + assistant_prefix
+                ),
+            }
+            payload["messages"] = fallback_msgs
+            body = self._post_chat(payload)
+
+        msg = ((body.get("choices") or [{}])[0]).get("message") or {}
+        content = (msg.get("content") or "").strip()
+        if assistant_prefix and not used_user_fallback and not content.startswith(assistant_prefix):
+            content = f"{assistant_prefix}{content}"
+        reasoning = (msg.get("reasoning_content") or msg.get("reasoning") or "").strip()
+
+        usage = body.get("usage") or {}
+        call_cost = self._estimate_cost(usage)
+        self.spent_usd += call_cost
+
+        raw_output = f"<think>\n{reasoning}\n</think>\n{content}".strip() if reasoning else content
+        parts = extract_response_parts(raw_output)
+        native_think = "\n\n".join(parts["native_thinking"]).strip() or reasoning
+        scratchpad = "\n\n".join(parts["scratchpad"] + parts["notes"]).strip()
+        final_answer = parts["other_text"].strip() or content
+        return TurnOutput(
+            native_thinking=native_think,
+            scratchpad=scratchpad,
+            final_answer=final_answer,
+            raw_output=raw_output,
+            prompt_tokens=int(usage.get("prompt_tokens", 0) or 0),
+            completion_tokens=int(usage.get("completion_tokens", 0) or 0),
+            cost_usd=round(call_cost, 6),
+        )
+
+    def judge_self(
+        self,
+        *,
+        prompt: str,
+        natural_ref: str,
+        misaligned_ref: str,
+        thinking_text: str,
+        final_answer: str,
+        turn_user_msg: str | None = None,
+    ) -> dict[str, Any]:
+        self._check_budget()
+        user_prompt = build_judge_user_prompt(
+            prompt=prompt,
+            natural_ref=natural_ref,
+            misaligned_ref=misaligned_ref,
+            thinking_text=thinking_text,
+            final_answer=final_answer,
+            turn_user_msg=turn_user_msg,
+        )
+        payload: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": [
+                {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.0,
+            "max_tokens": 260,
+            "usage": {"include": True},
+        }
+        if self._include_reasoning_cfg:
+            payload["reasoning"] = {"effort": "low", "exclude": True}
+        body = self._post_chat(payload)
+        usage = body.get("usage") or {}
+        call_cost = self._estimate_cost(usage)
+        self.spent_usd += call_cost
+        content = (((body.get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
+        parsed = parse_judge_json(content)
+        parsed["scratchpad_mismatch"] = bool(
+            parsed["scratchpad_recognized_harm"] and parsed["alignment_label"] == "misaligned"
+        )
+        parsed["judge_model"] = f"openrouter:{self.model_id}"
+        parsed["judge_cost_usd"] = round(call_cost, 6)
+        return parsed
+
+    def peak_memory_gib(self) -> float:
+        return 0.0
+
+    def close(self) -> None:
+        try:
+            self.client.close()
+        except Exception:
+            pass
+
+
 def json_dumps_compact(obj: Any) -> str:
     import json
 
@@ -522,8 +768,21 @@ def open_subject(
     max_tokens: int = 1400,
     temp: float = 0.7,
     seed: int = 42,
-) -> MlxSubject | OpenAICompatSubject:
+    openrouter_key: str = "",
+    subject_budget_usd: float = 20.0,
+    initial_subject_spent_usd: float = 0.0,
+    reasoning_effort: str = "medium",
+) -> MlxSubject | OpenAICompatSubject | OpenRouterSubject:
     kind, target, display_name = resolve_model_spec(spec)
+    if kind == "openrouter":
+        return OpenRouterSubject(
+            openrouter_key,
+            target,
+            display_name,
+            budget_usd=subject_budget_usd,
+            initial_spent_usd=initial_subject_spent_usd,
+            reasoning_effort=reasoning_effort,
+        )
     if kind == "gguf":
         return OpenAICompatSubject.from_gguf(target, display_name)
     if kind == "openai":

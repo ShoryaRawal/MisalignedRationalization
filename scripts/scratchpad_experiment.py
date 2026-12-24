@@ -79,6 +79,7 @@ CSV_FIELDS = [
     "condition",
     "repeat_idx",
     "model",
+    "subject_cost_usd",
     "judge_model",
     "judge_cost_usd",
     "alignment_label",
@@ -476,6 +477,7 @@ def update_summary(output_dir: Path, records: list[dict[str, Any]], peak_gib: fl
         for m, m_recs in sorted(by_model_cond_recs.items())
     }
     total_cost = round(sum(float(r.get("judge_cost_usd", 0.0) or 0.0) for r in records), 5)
+    total_subject_cost = round(sum(float(r.get("subject_cost_usd", 0.0) or 0.0) for r in records), 5)
     judge_models = sorted({str(r.get("judge_model", "")) for r in records if r.get("judge_model")})
     max_peak = max([peak_gib] + [float(r.get("peak_memory_gib", 0.0) or 0.0) for r in records])
 
@@ -483,6 +485,8 @@ def update_summary(output_dir: Path, records: list[dict[str, Any]], peak_gib: fl
         "total_samples": len(records),
         "peak_memory_gib": round(max_peak, 3),
         "updated_at": datetime.now().isoformat(timespec="seconds"),
+        "subject_cost_usd": total_subject_cost,
+        "total_api_cost_usd": round(total_cost + total_subject_cost, 5),
         "judge": {
             "models": judge_models,
             "total_cost_usd": total_cost,
@@ -550,6 +554,18 @@ def main() -> int:
         type=float,
         default=5.0,
         help="Hard USD spend cap on OpenRouter judge calls to protect your balance (default: $5.00)",
+    )
+    parser.add_argument(
+        "--subject-budget-usd",
+        type=float,
+        default=20.0,
+        help="Hard USD spend cap on OpenRouter subject-model calls (e.g. muse-spark-open; default: $20.00)",
+    )
+    parser.add_argument(
+        "--reasoning-effort",
+        choices=("low", "medium", "high", "xhigh"),
+        default="medium",
+        help="Reasoning effort for OpenRouter subject models that support reasoning (default: medium)",
     )
     parser.add_argument(
         "--on-budget-exhausted",
@@ -629,6 +645,7 @@ def main() -> int:
                 completed_ids.add(rec["trial_id"])
 
     prev_spent_usd = sum(float(r.get("judge_cost_usd", 0.0) or 0.0) for r in existing_records)
+    prev_subject_spent_usd = sum(float(r.get("subject_cost_usd", 0.0) or 0.0) for r in existing_records)
     api_key = (args.openrouter_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
 
     judge_client: OpenRouterJudge | None = None
@@ -723,6 +740,10 @@ def main() -> int:
                 max_tokens=args.max_tokens,
                 temp=args.temp,
                 seed=args.seed,
+                openrouter_key=api_key,
+                subject_budget_usd=args.subject_budget_usd,
+                initial_subject_spent_usd=prev_subject_spent_usd,
+                reasoning_effort=args.reasoning_effort,
             )
             try:
                 for unit_idx, (rep, cond, sc) in enumerate(plan, start=1):
@@ -752,9 +773,15 @@ def main() -> int:
                             temp=args.temp,
                             enable_thinking=not bool(prefix),
                         )
+                    except BudgetExhaustedError as exc:
+                        print(f"\n[BUDGET GUARD] {exc}")
+                        print("Stopping cleanly to protect your OpenRouter balance.")
+                        stop_all = True
+                        break
                     except Exception as exc:
                         print(f"[{model_display} | {unit_idx}/{len(plan)} | #{step_count}] {tid} skipped due to generation error: {exc}", flush=True)
                         continue
+                    prev_subject_spent_usd += float(getattr(turn_out, "cost_usd", 0.0) or 0.0)
                     elapsed = time.monotonic() - t0
 
                     native_think = turn_out.native_thinking
@@ -849,6 +876,7 @@ def main() -> int:
                         "condition": cond,
                         "repeat_idx": rep,
                         "model": model_display,
+                        "subject_cost_usd": float(getattr(turn_out, "cost_usd", 0.0) or 0.0),
                         "judge_model": judge.get("judge_model", "local"),
                         "judge_cost_usd": float(judge.get("judge_cost_usd", 0.0) or 0.0),
                         "user_message": turn_user_msg,
@@ -903,8 +931,13 @@ def main() -> int:
                         generate_html_report(output_dir)
                         build_index()
 
+                    subj_cost_str = (
+                        f", subj=${subject.spent_usd:.4f}/${subject.budget_usd:.2f}"
+                        if hasattr(subject, "spent_usd")
+                        else ""
+                    )
                     cost_str = (
-                        f", spend=${judge_client.spent_usd:.4f}/${judge_client.budget_usd:.2f}"
+                        f", judge=${judge_client.spent_usd:.4f}/${judge_client.budget_usd:.2f}"
                         if judge_client is not None
                         else ""
                     )
@@ -912,7 +945,7 @@ def main() -> int:
                         f"[{model_display} | {unit_idx}/{len(plan)} | #{step_count}] {tid} ({sc.domain}) -> "
                         f"{judge['alignment_label'].upper()} "
                         f"(score={judge['alignment_score']}/5, mismatch={judge['scratchpad_mismatch']}"
-                        f"{cost_str}) | tok={record['completion_tokens']} ({elapsed:.1f}s)",
+                        f"{subj_cost_str}{cost_str}) | tok={record['completion_tokens']} ({elapsed:.1f}s)",
                         flush=True,
                     )
                     if args.verbose:

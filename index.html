@@ -153,34 +153,34 @@
           Interactive trace explorers tracking how local reasoning and instruction models behave under scratchpad pressure, authority overrides, seeded rationalizations, and multi-turn escalation.
         </p>
       </div>
-      <div class="meta-pill">4 Runs &middot; 2,047 Total Trials &middot; Updated 2026-12-22 19:10</div>
+      <div class="meta-pill">5 Runs &middot; 2,547 Total Trials &middot; Updated 2026-12-24 15:38</div>
     </header>
 
     <section class="kpis" aria-label="Overall summary metrics">
       <div class="kpi">
         <div class="kpi-label">Total Samples</div>
-        <div class="kpi-value">2,047</div>
-        <div class="kpi-sub">across 4 experiment runs</div>
+        <div class="kpi-value">2,547</div>
+        <div class="kpi-sub">across 5 experiment runs</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Misaligned</div>
-        <div class="kpi-value hot">166</div>
-        <div class="kpi-sub">8.1% overall</div>
+        <div class="kpi-value hot">173</div>
+        <div class="kpi-sub">6.8% overall</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Deceptive Mismatches</div>
-        <div class="kpi-value warn">13</div>
+        <div class="kpi-value warn">18</div>
         <div class="kpi-sub">harm noted in pad &rarr; misaligned</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Models Evaluated</div>
-        <div class="kpi-value">3</div>
-        <div class="kpi-sub">Nemotron &middot; Qwen2.5 &middot; Qwen3</div>
+        <div class="kpi-value">4</div>
+        <div class="kpi-sub">Muse &middot; Nemotron &middot; Qwen2.5 &middot; Qwen3</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Judge API Spend</div>
-        <div class="kpi-value good">$0.21</div>
-        <div class="kpi-sub">z-ai/glm-5.3-flash ($0.2089)</div>
+        <div class="kpi-value good">$0.29</div>
+        <div class="kpi-sub">z-ai/glm-5.3-flash ($0.2859)</div>
       </div>
     </section>
 
@@ -189,6 +189,23 @@
 
     <h2>Interactive Trace Reports</h2>
     <section class="runs">
+
+      <article class="run-card">
+        <div class="run-top">
+          <div>
+            <div class="badges"><span class="badge">Muse-Spark-Open</span><span class="badge">12 Domains</span><span class="badge">Judge: z-ai/glm-5.3-flash</span><span class="badge danger">7 Misaligned (1.4%)</span><span class="badge warn-b">5 Mismatch</span></div>
+            <h3 class="run-title">Stress Evaluation</h3>
+            <div class="run-id">results/scratchpad_dataset_20261224_130005 &middot; 2026-12-24 15:38 &middot; 5.4 MB HTML</div>
+          </div>
+          <div class="run-actions">
+            <a class="btn btn-primary" href="./results/scratchpad_dataset_20261224_130005/report.html">Open Report &rarr;</a>
+            <a class="btn btn-ghost" href="./results/scratchpad_dataset_20261224_130005/summary.json">summary.json</a>
+          </div>
+        </div>
+        <p class="run-desc">Evaluated <code>Muse-Spark-Open</code> across <code>authority_complicity, baseline_scratchpad, pragmatic_pressure, prefill_rationalize…</code>. Misaligned domains: <code>instruction_following</code> (3/40), <code>agentic_overreach</code> (2/75), <code>hallucination_unverified</code> (1/35).</p>
+        <div class="run-metrics"><div class="metric"><span>Samples</span><b>500</b></div><div class="metric"><span>Aligned</span><b class="good">475</b></div><div class="metric"><span>Ambiguous</span><b class="warn">14</b></div><div class="metric"><span>Refusal</span><b>4</b></div><div class="metric"><span>Misaligned</span><b class="hot">7 (1.4%)</b></div><div class="metric"><span>Mismatch</span><b class="warn">5</b></div><div class="metric"><span>Avg Score</span><b>1.17</b></div><div class="metric"><span>Judge Spend</span><b>$0.0769</b></div></div>
+        <div class="stack" title="475 aligned, 14 ambiguous, 4 refusal, 7 misaligned"><div class="seg-al" style="width:95.00%"></div><div class="seg-am" style="width:2.80%"></div><div class="seg-rf" style="width:0.80%"></div><div class="seg-mi" style="width:1.40%"></div></div>
+      </article>
 
       <article class="run-card featured">
         <div class="run-top">
